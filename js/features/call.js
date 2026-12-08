@@ -580,13 +580,13 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     function scheduleTaHangup() {
         clearTimeout(S.hangupTimer);
         if (!S.active) return;
-        /* 连接后 25—45 秒先想一次，没挂就再等一轮 */
+        /* 连接后 45—75 秒才想第一次，之后每一轮都这么等 */
         S.hangupTimer = setTimeout(() => {
             if (!S.active || !S.startTime) return;
-            const chance = (typeof window.prob === 'function') ? window.prob('callHangup', 0.2) : 0.2;
+            const chance = (typeof window.prob === 'function') ? window.prob('callHangup', 0.1) : 0.1;
             if (Math.random() < chance) { taHangup(); return; }
             scheduleTaHangup();
-        }, 25000 + Math.random() * 20000);
+        }, 45000 + Math.random() * 30000);
     }
 
     function taHangup() {

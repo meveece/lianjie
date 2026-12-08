@@ -360,6 +360,11 @@ fileInput.addEventListener('change', function(e) {
                     () => {
                         if (currentAvatarData) {
                             updateAvatar(isPartner ? DOMElements.partner.avatar: DOMElements.me.avatar, currentAvatarData);
+                            /* 内存里也记一份，他的手机 / 朋友圈 / 消息气泡都从这里取 */
+                            try {
+                                if (isPartner) settings.partnerAvatar = currentAvatarData;
+                                else settings.myAvatar = currentAvatarData;
+                            } catch (e) { }
                             throttledSaveData();
                             showNotification('头像已更新', 'success');
                             hideModal(modal.modal);

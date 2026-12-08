@@ -27,6 +27,18 @@
 
     function collect() {
         const out = [];
+        /* 回复库里屏蔽掉的字卡、整组屏蔽的分组，这里也必须跟着屏蔽，
+           否则朋友圈 / 游戏气泡 / 弹幕里 TA 照样把禁用的卡说出来 */
+        let disabled = new Set();
+        try {
+            const raw = localStorage.getItem('disabledReplyItems');
+            if (raw) {
+                JSON.parse(raw).forEach(t => {
+                    if (typeof t === 'string' && t.trim()) disabled.add(t.trim());
+                });
+            }
+        } catch (e) { }
+
         try {
             if (typeof customReplies !== 'undefined') pushAll(out, customReplies);
         } catch (e) { }
@@ -37,14 +49,18 @@
             const groups = (typeof customReplyGroups !== 'undefined' && customReplyGroups)
                 || window.customReplyGroups || [];
             if (Array.isArray(groups)) {
-                groups.forEach(g => { if (g) pushAll(out, g.items); });
+                groups.forEach(g => {
+                    if (!g || g.disabled) return;   // 整组屏蔽：一条都不许用
+                    pushAll(out, g.items);
+                });
             }
         } catch (e) { }
 
-        // 去重
+        // 去重 + 剔除被单条屏蔽的卡
         const seen = new Set();
         const uniq = [];
         for (const t of out) {
+            if (disabled.has(t)) continue;
             if (seen.has(t)) continue;
             seen.add(t);
             uniq.push(t);

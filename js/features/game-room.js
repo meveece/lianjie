@@ -58,7 +58,9 @@
             }
             if (typeof customReplies !== 'undefined' && Array.isArray(customReplies) && customReplies.length) {
                 if (Math.random() < p) {
-                    const pool = customReplies.filter(x => typeof x === 'string' && x.trim());
+                    const pool = (window.CardPool && typeof window.CardPool.all === 'function')
+                        ? window.CardPool.all()
+                        : customReplies.filter(x => typeof x === 'string' && x.trim());
                     if (pool.length) return pool[Math.floor(Math.random() * pool.length)].slice(0, 40);
                 }
             }
@@ -77,7 +79,9 @@
         } catch (e) { }
         try {
             if (typeof customReplies !== 'undefined' && Array.isArray(customReplies)) {
-                const pool = customReplies.filter(x => typeof x === 'string' && x.trim());
+                const pool = (window.CardPool && typeof window.CardPool.all === 'function')
+                    ? window.CardPool.all()
+                    : customReplies.filter(x => typeof x === 'string' && x.trim());
                 if (pool.length) return pool[Math.floor(Math.random() * pool.length)].trim().slice(0, cap);
             }
         } catch (e) { }

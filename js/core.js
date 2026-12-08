@@ -205,7 +205,7 @@ function loadMoreHistory() {
                 messageLineHeight: 1.5,
                 musicPlayerEnabled: false,
                 replyDelayMin: 3000,
-                replyDelayMax: 7000,
+                replyDelayMax: 1200000,
                 inChatAvatarEnabled: true,
                 inChatAvatarSize: 36,
                 inChatAvatarPosition: 'center',
@@ -408,6 +408,16 @@ const loadData = async () => {
         }
 
         if (savedSettings) Object.assign(settings, savedSettings);
+
+        /* 最长等待一次性放开到 20 分钟：只补一次，之后她自己在「回复速度」里拖滑块不会被反复改回去 */
+        if (!settings.delayLongApplied) {
+            settings.replyDelayMax = 1200000;
+            if (!(typeof settings.replyDelayMin === 'number') || settings.replyDelayMin >= 1200000) {
+                settings.replyDelayMin = 3000;
+            }
+            settings.delayLongApplied = true;
+            setTimeout(() => { try { if (typeof saveData === 'function') saveData(); } catch (e) { } }, 1500);
+        }
         /* 再把共享的那套外观盖上去：切人只换名字和头像 */
         try { applySharedUi(); } catch (e) { console.warn('共享外观读取失败', e); }
 
@@ -507,6 +517,11 @@ const loadData = async () => {
             updateAvatar(DOMElements.partner.avatar, partnerAvatarSrc);
             updateAvatar(DOMElements.me.avatar, myAvatarSrc);
         }
+        /* 头像 src 也放一份进 settings：他的手机 / 朋友圈 / 消息气泡都从这里取，"我"才不会变默认小人 */
+        try {
+            settings.partnerAvatar = partnerAvatarSrc || '';
+            settings.myAvatar = myAvatarSrc || '';
+        } catch (e) { }
 
         if (savedChatBg) {
             applyBackground(savedChatBg);
@@ -705,26 +720,32 @@ const saveData = async () => {
     const partnerAvatarSrc = (() => {
         try {
             const img = DOMElements.partner.avatar.querySelector('img');
-            return img ? img.src : null;
-        } catch(e) { return null; }
+            if (img && img.src) return img.src;
+        } catch(e) { }
+        try { if (typeof settings !== 'undefined' && settings.partnerAvatar) return settings.partnerAvatar; } catch(e) { }
+        return null;
     })();
     const myAvatarSrc = (() => {
         try {
             const img = DOMElements.me.avatar.querySelector('img');
-            return img ? img.src : null;
-        } catch(e) { return null; }
+            if (img && img.src) return img.src;
+        } catch(e) { }
+        try { if (typeof settings !== 'undefined' && settings.myAvatar) return settings.myAvatar; } catch(e) { }
+        return null;
     })();
 
+    /* 头像只写不删：有些页面（他的手机 / 主页 / 工作视图）根本没渲染 #my-avatar，
+       以前这里读不到图就 removeItem，一次保存就把头像从库里抹掉 —— 「聊着聊着头像没了」就是它 */
     if (partnerAvatarSrc) {
         promises.push({ key: 'partnerAvatar', val: () => localforage.setItem(getStorageKey('partnerAvatar'), partnerAvatarSrc) });
     } else {
-        promises.push({ key: 'partnerAvatar', val: () => localforage.removeItem(getStorageKey('partnerAvatar')) });
+        promises.push({ key: 'partnerAvatar', val: () => Promise.resolve() });
     }
 
     if (myAvatarSrc) {
         promises.push({ key: 'myAvatar', val: () => localforage.setItem(getStorageKey('myAvatar'), myAvatarSrc) });
     } else {
-        promises.push({ key: 'myAvatar', val: () => localforage.removeItem(getStorageKey('myAvatar')) });
+        promises.push({ key: 'myAvatar', val: () => Promise.resolve() });
     }
 
     const results = await Promise.allSettled(promises.map(p => {
@@ -1000,6 +1021,14 @@ function manageAutoSendTimer() {
             if (_immToggle) _immToggle.classList.toggle('active', document.body.classList.contains('immersive-mode'));
 
             renderMessages();
+
+            /* 从「他的手机 / 朋友圈 / 主页」切回来时，状态栏那只浮标要还在：
+               只要还欠着一条回复，就按上一次的显示状态重新点亮，别让视图切换把它弄丢 */
+            try {
+                if (window._typingShouldShow && settings.typingIndicatorEnabled) {
+                    window.showPartnerTyping({ noScroll: true });
+                }
+            } catch (e) { }
         };
 
         const updateAvatar = (element, src) => {
@@ -1165,7 +1194,9 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
             const avatarElement = isUser ? DOMElements.me.avatar : DOMElements.partner.avatar;
             const frameSettings = isUser ? settings.myAvatarFrame : settings.partnerAvatarFrame;
             const avatarShape = isUser ? (settings.myAvatarShape || 'circle') : (settings.partnerAvatarShape || 'circle');
-            avatarDiv.innerHTML = avatarElement.innerHTML;
+            /* 顶部头像万一被某次重绘清成默认小人，气泡里别跟着变：内存里有图就用内存的 */
+            const _memAv = isUser ? settings.myAvatar : settings.partnerAvatar;
+            avatarDiv.innerHTML = _memAv ? `<img src="${_memAv}" alt="avatar">` : avatarElement.innerHTML;
             applyAvatarFrame(avatarDiv, frameSettings);
             ['circle', 'square', 'pentagon', 'heart'].forEach(s => avatarDiv.classList.remove('shape-' + s));
             if (avatarShape !== 'none') avatarDiv.classList.add('shape-' + avatarShape);
@@ -1742,6 +1773,8 @@ if (!isBatchMode && type === 'normal') {
     window._pendingReplyTimer = null;
 
             if (!shouldIgnore) {
+        /* 新一轮：旧回复链作废，免得它把我这会儿的「正在输入」提前收掉 */
+        window._replyChainId = (window._replyChainId || 0) + 1;
         if (settings.typingIndicatorEnabled) {
             const tiWrapper = document.getElementById('typing-indicator-wrapper');
             const tiLabel = document.getElementById('typing-indicator-label');
@@ -1848,9 +1881,14 @@ if (!isBatchMode && type === 'normal') {
                     playSound('send');
                 }, index * 300);
             });
-            const delayRange = settings.replyDelayMax - settings.replyDelayMin;
-            const randomDelay = settings.replyDelayMin + Math.random() * delayRange;
-            setTimeout(simulateReply, batchMessages.length * 300 + randomDelay);
+            const batchDelay = batchMessages.length * 300;
+            if (typeof window._armPartnerReply === 'function') {
+                window._armPartnerReply(batchDelay);
+            } else {
+                const delayRange = settings.replyDelayMax - settings.replyDelayMin;
+                const randomDelay = settings.replyDelayMin + Math.random() * delayRange;
+                setTimeout(simulateReply, batchDelay + randomDelay);
+            }
             isBatchMode = false; batchMessages = [];
             DOMElements.batchBtn.classList.remove('active'); DOMElements.batchPreview.style.display = 'none';
             const placeholder = "message...";
@@ -1864,6 +1902,35 @@ if (!isBatchMode && type === 'normal') {
             var h = inputArea.offsetHeight;
             tiW.style.bottom = h + 'px';
         }
+        /* 「正在输入」唯一入口：文字 / 表情包 / 批量发送都走这里，避免各写一套 */
+        window.showPartnerTyping = function (opts) {
+            try {
+                if (!settings.typingIndicatorEnabled) {
+                    window._typingShouldShow = false;
+                    return false;
+                }
+                var tiWrapper = document.getElementById('typing-indicator-wrapper');
+                var tiLabel = document.getElementById('typing-indicator-label');
+                var tiAvatar = document.getElementById('typing-indicator-avatar');
+                if (tiLabel) tiLabel.textContent = (settings.partnerName || '对方') + ' 正在输入';
+                if (tiWrapper) {
+                    var _inner = tiWrapper.querySelector('.typing-indicator');
+                    if (_inner) _inner.classList.remove('hiding');
+                    positionTypingIndicator();
+                    tiWrapper.style.display = 'block';
+                }
+                window._typingShouldShow = true;
+                if (tiAvatar) {
+                    var _pAv = DOMElements && DOMElements.partner && DOMElements.partner.avatar;
+                    var partnerImg = _pAv ? _pAv.querySelector('img') : null;
+                    tiAvatar.innerHTML = partnerImg ? '<img src="' + partnerImg.src + '">' : '<i class="fas fa-user"></i>';
+                }
+                if ((!opts || !opts.noScroll) && DOMElements && DOMElements.chatContainer) {
+                    DOMElements.chatContainer.scrollTop = DOMElements.chatContainer.scrollHeight;
+                }
+                return true;
+            } catch (e) { return false; }
+        };
         (function() {
             var inputArea = document.querySelector('.input-area-wrapper');
             if (!inputArea) return;
@@ -1916,21 +1983,35 @@ if (!isBatchMode && type === 'normal') {
         })();
 
         window.simulateReply = function() {
+            /* 一条消息排一条回复链；只有最新那条链能收掉「正在输入」，
+               旧链不许把新链刚亮起来的浮标关掉（这是「发完表情包正在回复就没了」的根源） */
+            var _chainId = (window._replyChainId = (window._replyChainId || 0) + 1);
             function showTypingIndicator() {
-                if (!settings.typingIndicatorEnabled) return;
-                const tiWrapper = document.getElementById('typing-indicator-wrapper');
-                const tiLabel = document.getElementById('typing-indicator-label');
-                const tiAvatar = document.getElementById('typing-indicator-avatar');
-                if (tiLabel) tiLabel.textContent = (settings.partnerName || '对方') + ' 正在输入';
-                if (tiWrapper) { 
-                    positionTypingIndicator(); 
-                    tiWrapper.style.display = 'block'; 
+                window.showPartnerTyping();
+            }
+            /* 收「正在输入」也只认最新那条链，旧链收不动 */
+            function hideTyping() {
+                if (_chainId !== window._replyChainId) return;
+                window._typingShouldShow = false;
+                try {
+                    if (window._typingIndicatorAutoHideTimer) {
+                        clearTimeout(window._typingIndicatorAutoHideTimer);
+                        window._typingIndicatorAutoHideTimer = null;
+                    }
+                } catch (e) { }
+                var _w = document.getElementById('typing-indicator-wrapper');
+                if (!_w) return;
+                var _in = _w.querySelector('.typing-indicator');
+                if (_in) {
+                    _in.classList.add('hiding');
+                    setTimeout(function () {
+                        if (window._typingShouldShow) { _in.classList.remove('hiding'); return; }
+                        _w.style.display = 'none';
+                        if (_in) _in.classList.remove('hiding');
+                    }, 240);
+                } else {
+                    _w.style.display = 'none';
                 }
-                if (tiAvatar) {
-                    const partnerImg = DOMElements.partner.avatar.querySelector('img');
-                    tiAvatar.innerHTML = partnerImg ? `<img src="${partnerImg.src}">` : '<i class="fas fa-user"></i>';
-                }
-                DOMElements.chatContainer.scrollTop = DOMElements.chatContainer.scrollHeight;
             }
 
             let changed = false;
@@ -1957,6 +2038,7 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
             /* 群聊里只认这个成员自己的字卡：他库还没准备好就这一句先不说，不借别人的卡、也不上系统句 */
             if (_groupSpeaker && _groupSpeaker.sid && !_ownPool) {
                 try { if (window.GroupRoles && window.GroupRoles.poolFor) window.GroupRoles.poolFor(_groupSpeaker.sid); } catch (e) { }
+                hideTyping();
                 return;
             }
             const _senderName = _groupSpeaker ? _groupSpeaker.name : (settings.partnerName || '对方');
@@ -1968,6 +2050,7 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                 : 1;
             if (!_ownPool && (!customReplies || customReplies.length === 0)) {
                 showNotification('回复库为空，请先到「自定义回复」中添加内容', 'info', 3500);
+                hideTyping();
                 return;
             }
             const disabledItemsOnce = (() => {
@@ -1986,18 +2069,20 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                 .filter(Boolean);
             if (!replyPoolOnce.length) {
                 showNotification('回复库可用内容为空（可能被分组禁用或屏蔽），请到「自定义回复」中调整', 'info', 4000);
+                hideTyping();
                 return;
             }
 
             // 确认有可用回复后再展示“正在输入中”，避免空转
-            showTypingIndicator();
             let delay = 0;
+            const _replyDelays = [];
             const recentUserMsgs = settings.replyEnabled
                 ? messages.filter(m => m.sender === 'user' && m.text).slice(-10)
                 : [];
             for (let i = 0; i < replyCount; i++) {
                 const delayRange = settings.replyDelayMax - settings.replyDelayMin;
                 delay += settings.replyDelayMin + Math.random() * delayRange;
+                _replyDelays.push(delay);
                 setTimeout(() => {
                     try {
                     const replyPool = replyPoolOnce;
@@ -2015,7 +2100,7 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                         try { window.CardUse.add(replyText); } catch (_cu) { }
                     }
                     if (!replyText && i === replyCount - 1) {
-                        (function(){try{if(window._typingIndicatorAutoHideTimer){clearTimeout(window._typingIndicatorAutoHideTimer);window._typingIndicatorAutoHideTimer=null;}}catch(e){}var _tiW=document.getElementById('typing-indicator-wrapper');if(_tiW){var _tiInner=_tiW.querySelector('.typing-indicator');if(_tiInner){_tiInner.classList.add('hiding');setTimeout(function(){_tiW.style.display='none';if(_tiInner)_tiInner.classList.remove('hiding');},240);}else{_tiW.style.display='none';}}})();
+                        hideTyping();
                         return;
                     }
 
@@ -2100,27 +2185,7 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                     }
 
                     if (i === replyCount - 1) {
-                        (function() {
-                            try {
-                                if (window._typingIndicatorAutoHideTimer) {
-                                    clearTimeout(window._typingIndicatorAutoHideTimer);
-                                    window._typingIndicatorAutoHideTimer = null;
-                                }
-                            } catch (e) {}
-                            var _tiW = document.getElementById('typing-indicator-wrapper');
-                            if (_tiW) {
-                                var _tiInner = _tiW.querySelector('.typing-indicator');
-                                if (_tiInner) {
-                                    _tiInner.classList.add('hiding');
-                                    setTimeout(function() {
-                                        _tiW.style.display = 'none';
-                                        if (_tiInner) _tiInner.classList.remove('hiding');
-                                    }, 240);
-                                } else {
-                                    _tiW.style.display = 'none';
-                                }
-                            }
-                        })();
+                        hideTyping();
                     }
                     /* 梦角的额外小动作：拼好卡 / 发红包转账 */
                     if (i === replyCount - 1 && window.FunExtras && typeof window.FunExtras.afterPartnerReply === 'function') {
@@ -2129,17 +2194,37 @@ if (Math.random() < (typeof window.prob === 'function' ? window.prob('chatPoke',
                     } catch (e) {
                         console.error('[simulateReply] 渲染/回填出错:', e);
                         // 机制性兜底：出错时至少让“正在输入中”消失，避免假死
-                        try {
-                            (function(){
-                                try { if (window._typingIndicatorAutoHideTimer) { clearTimeout(window._typingIndicatorAutoHideTimer); window._typingIndicatorAutoHideTimer = null; } } catch (e2) {}
-                                var _tiW2 = document.getElementById('typing-indicator-wrapper');
-                                if (_tiW2) _tiW2.style.display = 'none';
-                            })();
-                        } catch (e2) {}
+                        try { hideTyping(); } catch (e2) {}
                     }
                 }, delay);
             }
+
+            /* 最长可能等到 20 分钟：等得久就别让人盯着「正在输入」闪半天，
+               临到要发之前 8 秒再亮；短等待还是立刻亮 */
+            const _firstDelay = _replyDelays[0] || 0;
+            if (_firstDelay <= 15000) {
+                showTypingIndicator();
+            } else {
+                setTimeout(() => { try { showTypingIndicator(); } catch (e) { } }, _firstDelay - 8000);
+            }
         }
+
+        /* 发完一条之后统一收尾：清旧定时器 → 立刻亮「正在输入」→ 排下一条回复。
+           文字、表情包、批量发送共用，别再各写一套（表情包以前压根没亮浮标） */
+        window._armPartnerReply = function (extraDelay) {
+            try {
+                if (window._pendingReplyTimer) { clearTimeout(window._pendingReplyTimer); window._pendingReplyTimer = null; }
+                /* 我一发消息，之前还在等的旧回复链就作废：它不许再收掉我现在亮着的「正在输入」 */
+                window._replyChainId = (window._replyChainId || 0) + 1;
+                if (settings.typingIndicatorEnabled) { try { window.showPartnerTyping(); } catch (e) { } }
+                var delayRange = settings.replyDelayMax - settings.replyDelayMin;
+                var randomDelay = settings.replyDelayMin + Math.random() * delayRange + (Number(extraDelay) || 0);
+                window._pendingReplyTimer = setTimeout(function () {
+                    window._pendingReplyTimer = null;
+                    try { window.simulateReply(); } catch (e) { }
+                }, randomDelay);
+            } catch (e) { }
+        };
 
 function showModal(modalElement, focusElement = null) {
             if (modalElement._hideTimeout) {

@@ -10,16 +10,16 @@
     'use strict';
 
     const CFG = {
-        bootChance: 0.08,        // 进站 40 秒后掷一次
-        tickChance: 0.14,        // 之后每 4 分钟掷一次
-        tickMs: 4 * 60 * 1000,
-        cooldown: 25 * 60 * 1000,
-        pleaPass: 0.8,           // 求饶被放过的概率
-        ignoreAngry: 0.5,        // 无视之后对方生气的概率
-        lockChance: 0.6,         // 生气之后再锁屏的概率
+        bootChance: 0.04,        // 进站 40 秒后掷一次
+        tickChance: 0.05,        // 之后每 8 分钟掷一次
+        tickMs: 8 * 60 * 1000,
+        cooldown: 30 * 60 * 1000,
+        pleaPass: 0.85,          // 求饶被放过的概率
+        ignoreAngry: 0.30,       // 无视之后对方生气的概率
+        lockChance: 0.30,        // 生气之后再锁屏的概率
         lockSeconds: 30,
-        pleaChance: 0.6,         // 锁屏上求饶被放过的概率（只有一次机会）
-        busyPass: 0.9,           // 说「我在忙」被放过的概率
+        pleaChance: 0.75,        // 锁屏上求饶被放过的概率（只有一次机会）
+        busyPass: 0.90,          // 说「我在忙」被放过的概率
         busyLockPass: 0.85,      // 锁屏上说「我在忙」，提前开锁的概率
         busyExtra: 15 * 60 * 1000 // 说了在忙，下一次查岗往后推多久
     };

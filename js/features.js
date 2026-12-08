@@ -489,11 +489,16 @@ function showEmojiTab() {
                     sticker: true
                 });
                 playSound('send');
-                
-                const delayRange = settings.replyDelayMax - settings.replyDelayMin;
-                const randomDelay = settings.replyDelayMin + Math.random() * delayRange;
-                if (window._pendingReplyTimer) clearTimeout(window._pendingReplyTimer);
-                window._pendingReplyTimer = setTimeout(() => { window._pendingReplyTimer = null; simulateReply(); }, randomDelay);
+
+                /* 表情包也算一条消息：走统一收尾，亮「正在输入」再排回复 */
+                if (typeof window._armPartnerReply === 'function') {
+                    window._armPartnerReply();
+                } else {
+                    const delayRange = settings.replyDelayMax - settings.replyDelayMin;
+                    const randomDelay = settings.replyDelayMin + Math.random() * delayRange;
+                    if (window._pendingReplyTimer) clearTimeout(window._pendingReplyTimer);
+                    window._pendingReplyTimer = setTimeout(() => { window._pendingReplyTimer = null; (window.simulateReply || simulateReply)(); }, randomDelay);
+                }
             }
             document.getElementById('user-sticker-picker').classList.remove('active');
         };

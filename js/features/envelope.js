@@ -165,7 +165,13 @@ async function generateEnvelopeReplyText(sid) {
     let sourcePool = [];
     /* 谁回这封信，就用谁自己的字卡库 */
     if (!sid || sid === curSid) {
-        try { if (typeof customReplies !== 'undefined' && Array.isArray(customReplies)) sourcePool = customReplies.slice(); } catch (e) { }
+        /* 走 CardPool：主字卡 + 分组，且已经剔掉被屏蔽的字卡/分组 */
+        try {
+            if (window.CardPool && typeof window.CardPool.all === 'function') sourcePool = window.CardPool.all().slice();
+        } catch (e) { }
+        if (!sourcePool.length) {
+            try { if (typeof customReplies !== 'undefined' && Array.isArray(customReplies)) sourcePool = customReplies.slice(); } catch (e) { }
+        }
     }
     if (!sourcePool.length && sid) {
         try { sourcePool = await window.CardPool.poolFor(sid); } catch (e) { }
