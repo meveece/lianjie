@@ -1229,7 +1229,12 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
     const _gift = (msg.special && msg.special.kind === 'gift' && msg.special.gift) ? msg.special.gift : null;
     let messageHTML = '';
     if (msg.recalled) {
-        const _recallWho = String(msg.sender && msg.sender !== 'user' ? msg.sender : (settings.partnerName || '对方'))
+        /* 我自己撤回的（比如黄牌）显示的是「我」，不是对方的名字 */
+        const _recallWho = String(
+            msg.recallWho
+            || (msg.sender === 'user' ? (settings.myName || '我')
+                : (msg.sender && msg.sender !== 'system' ? msg.sender : (settings.partnerName || '对方')))
+        )
             .replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
         messageHTML = (typeof window.buildRecalledHTML === 'function')
             ? window.buildRecalledHTML(_recallWho, msg.text || '')

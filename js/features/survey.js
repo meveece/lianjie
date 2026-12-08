@@ -414,7 +414,17 @@
             m.special.state = 'done';
             m.special.survey.result = lines.join(' ｜ ');
             refresh();
-        }, rand(4000, 11000));
+        }, (function () {
+            /* 答问卷的时长可以在「他的手机 → 概率 → 时长」里改，默认 8 秒 */
+            var sec = 8;
+            try {
+                if (window.ExtraLib && typeof window.ExtraLib.prob === 'function') {
+                    var v = Number(window.ExtraLib.prob('surveyAnswerSec', 8));
+                    if (v > 0) sec = v;
+                }
+            } catch (e) { }
+            return Math.round(Math.max(1, sec) * 1000 * (0.7 + Math.random() * 0.6));
+        })());
     }
 
     /* ================= 他发问卷给我 ================= */

@@ -140,7 +140,7 @@
         { k: 'treasureFind', g: '宝贝', n: '你直接删他发现', d: 0.55, t: '不打招呼就删掉' },
 
         /* 动手动脚 */
-        { k: 'teaseWarn', g: '动手动脚', n: '甩一张警告', d: 0.08, t: '回完话，来一张警告卡', p: 1 },
+        { k: 'teaseWarn', g: '动手动脚', n: '锁屏警告', d: 0.08, t: '他回完话后掷一次，中了就甩来一张锁屏警告', p: 1 },
         { k: 'teaseHitBack', g: '动手动脚', n: '他还手', d: 0.45, t: '你扔过去，他扔回来' },
         { k: 'teaseCleanAgree', g: '动手动脚', n: '同意擦干净', d: 0.55, t: '你请他收手，他答应' },
         { k: 'teaseSoft', g: '动手动脚', n: '求饶他心软', d: 0.55, t: '你说别扔了，他停手' },
@@ -195,6 +195,10 @@
         { k: 'surveyBoot', g: '问卷', n: '主动发起问卷', d: 0.18, t: '他丢过来一份问卷', p: 1 },
         { k: 'surveyTick', g: '问卷', n: '隔一会儿再发', d: 0.07, t: '之后每隔一阵再发一张' },
 
+        /* 可调时长（p: 2 = 单位秒，不是概率） */
+        { k: 'surveyAnswerSec', g: '时长', n: '他答完问卷用几秒', d: 8, t: '你发问卷过去，他隔多久交卷（1—600 秒，±三成浮动）', p: 2 },
+        { k: 'cardScoreSec', g: '时长', n: '每张字卡他看几秒', d: 1, t: '批量打分时一张停留多久，总时长最少 3 秒（1—600 秒）', p: 2 },
+
         /* 他的卡 */
         { k: 'taCardTick', g: '他的卡', n: '自动记一笔', d: 0.26, t: '他那边的卡自己动一下' },
         { k: 'taCardIn', g: '他的卡', n: '这笔是进账', d: 0.36, t: '动的那一笔，进还是出' },
@@ -220,9 +224,12 @@
         } catch (e) { return {}; }
     }
 
-    function clamp(v) {
+    /* p === 2 的项是「可调时长」（单位秒），不按 0—1 夹；其余仍按概率夹 */
+    function clamp(v, key) {
         v = Number(v);
         if (!isFinite(v)) return null;
+        const item = key ? MAP[key] : null;
+        if (item && item.p === 2) return Math.round(Math.max(1, Math.min(600, v)));
         return Math.max(0, Math.min(1, v));
     }
 
@@ -233,17 +240,17 @@
             try {
                 const v = clamp(settings.readNoReplyChance);
                 if (v != null) {
-                    const o = clamp(overrides()[k]);
+                    const o = clamp(overrides()[k], k);
                     return o != null ? o : v;
                 }
             } catch (e) { }
         }
-        const o = clamp(overrides()[k]);
+        const o = clamp(overrides()[k], k);
         return o != null ? o : fallback;
     }
 
     function setProb(k, v) {
-        const val = clamp(v);
+        const val = clamp(v, k);
         if (val == null) return;
         try {
             if (!settings.prob || typeof settings.prob !== 'object') settings.prob = {};

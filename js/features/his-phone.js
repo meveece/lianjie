@@ -665,7 +665,11 @@
     }
 
     /* ---------- 概率 ---------- */
+    /* 概率按 %，可调时长按秒 */
     function pctText(v) { return Math.round(Number(v) * 100) + '%'; }
+    function probText(p, v) {
+        return (p && p.p === 2) ? Math.round(Number(v)) + 's' : pctText(v);
+    }
 
     function renderProb() {
         if (!screen) return;
@@ -694,14 +698,14 @@
             const custom = (() => {
                 try { return !!(settings.prob && settings.prob[p.k] != null); } catch (e) { return false; }
             })();
-            html += `<div class="hp-prob-row">
+            html += `<div class="hp-prob-row"${p.t ? ` title="${esc(p.t)}"` : ''}>
                 <span class="hp-prob-main">
                     <b class="hp-prob-name">${esc(p.n)}</b>
                 </span>
                 <span class="hp-prob-ctl">
-                    <button data-prob="${esc(p.k)}" data-step="-1" title="少一点">−</button>
-                    <b class="hp-prob-val${custom ? ' is-custom' : ''}">${pctText(v)}</b>
-                    <button data-prob="${esc(p.k)}" data-step="1" title="多一点">+</button>
+                    <button data-prob="${esc(p.k)}" data-step="-1" title="${p.p === 2 ? '少一秒' : '少一点'}">−</button>
+                    <b class="hp-prob-val${custom ? ' is-custom' : ''}">${probText(p, v)}</b>
+                    <button data-prob="${esc(p.k)}" data-step="1" title="${p.p === 2 ? '多一秒' : '多一点'}">+</button>
                 </span>
             </div>`;
         });
@@ -720,8 +724,15 @@
         const item = (window.ExtraLib.PROBS || []).find(p => p.k === key);
         if (!item) return;
         const cur = window.ExtraLib.prob(key, item.d);
-        let next = Math.round((cur + (Number(dir) || 0) * 0.05) * 100) / 100;
-        next = Math.max(0, Math.min(1, next));
+        const isSec = item.p === 2;
+        let next;
+        if (isSec) {
+            next = Math.round(Number(cur) + (Number(dir) || 0));
+            next = Math.max(1, Math.min(600, next));
+        } else {
+            next = Math.round((cur + (Number(dir) || 0) * 0.05) * 100) / 100;
+            next = Math.max(0, Math.min(1, next));
+        }
         if (next === cur) return;
         window.ExtraLib.setProb(key, next);
         /* 只改这一格，别整页重画（不然滚动位置会跳回顶上） */
@@ -729,7 +740,7 @@
         const row = btn ? btn.closest('.hp-prob-row') : null;
         const val = row ? row.querySelector('.hp-prob-val') : null;
         if (val) {
-            val.textContent = pctText(next);
+            val.textContent = probText(item, next);
             val.classList.add('is-custom');
         }
     }

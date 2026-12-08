@@ -1218,8 +1218,15 @@ function _runCardScore() {
     _cardScores = new Map();   // 重新看，旧分先收起来
     renderReplyLibrary();
 
-    // 他不是秒看完的：一张一张翻，整体 6 秒起、45 秒封顶
-    const base = Math.min(45000, Math.max(6000, indices.length * 900));
+    // 他不是秒看完的：一张一张翻，每张看多久可以在概率面板的「时长」里改
+    let perSec = 1;
+    try {
+        if (window.ExtraLib && typeof window.ExtraLib.prob === 'function') {
+            const v = Number(window.ExtraLib.prob('cardScoreSec', 1));
+            if (v > 0) perSec = v;
+        }
+    } catch (e) { }
+    const base = Math.max(3000, Math.min(600000, indices.length * perSec * 1000));
     const wait = Math.round(base * (0.85 + Math.random() * 0.35));
     if (_scoringTimer) clearTimeout(_scoringTimer);
     _scoringTimer = setTimeout(_finishCardScore, wait);
