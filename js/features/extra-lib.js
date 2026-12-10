@@ -218,13 +218,42 @@
     /* 记一下有多少处已经被接进表里，方便排查 */
     let BINDS = 0;
 
+    /* 概率是「这个站」的设置，不分人：所有梦角共用同一张表 */
+    function probStoreKey() { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_probs'; }
+
+    let GLOBAL_PROB = null;
+
     function overrides() {
+        if (GLOBAL_PROB) return GLOBAL_PROB;
+        let g = {};
         try {
-            return (settings && settings.prob && typeof settings.prob === 'object') ? settings.prob : {};
-        } catch (e) { return {}; }
+            const raw = localStorage.getItem(probStoreKey());
+            const o = raw ? JSON.parse(raw) : null;
+            if (o && typeof o === 'object' && !Array.isArray(o)) g = o;
+        } catch (e) { g = {}; }
+        /* 头一次用全局表：把当前这个人以前调过的值搬进去，一个都不丢 */
+        try {
+            const flag = probStoreKey() + '_inited';
+            if (!localStorage.getItem(flag)) {
+                let legacy = {};
+                try { legacy = (settings && settings.prob && typeof settings.prob === 'object') ? settings.prob : {}; } catch (e) { legacy = {}; }
+                Object.keys(legacy).forEach(k => { if (g[k] == null && legacy[k] != null) g[k] = legacy[k]; });
+                localStorage.setItem(probStoreKey(), JSON.stringify(g));
+                localStorage.setItem(flag, '1');
+            }
+        } catch (e) { }
+        GLOBAL_PROB = g;
+        return GLOBAL_PROB;
     }
 
-    /* p === 2 的项是「可调时长」（单位秒），不按 0—1 夹；其余仍按概率夹 */
+    function persistOverrides() {
+        try { localStorage.setItem(probStoreKey(), JSON.stringify(GLOBAL_PROB || {})); } catch (e) { }
+        /* 兼容老逻辑：settings.prob 同步一份（聊天里读 readNoReplyChance 这种还认它） */
+        try {
+            if (settings) settings.prob = Object.assign({}, GLOBAL_PROB || {});
+        } catch (e) { }
+    }
+
     function clamp(v, key) {
         v = Number(v);
         if (!isFinite(v)) return null;
@@ -236,16 +265,20 @@
     function prob(k, def) {
         const item = MAP[k];
         const fallback = (def == null) ? (item ? item.d : 0) : def;
+        const o = clamp(overrides()[k], k);
         if (k === 'chatReadNoReply') {
+            /* core.js 那边读的是 settings.readNoReplyChance，跟着全局表走 */
+            try {
+                const cur = clamp(settings.readNoReplyChance);
+                if (o != null && cur !== o && settings) settings.readNoReplyChance = o;
+            } catch (e) { }
+            if (o != null) return o;
             try {
                 const v = clamp(settings.readNoReplyChance);
-                if (v != null) {
-                    const o = clamp(overrides()[k], k);
-                    return o != null ? o : v;
-                }
+                if (v != null) return v;
             } catch (e) { }
+            return fallback;
         }
-        const o = clamp(overrides()[k], k);
         return o != null ? o : fallback;
     }
 
@@ -253,17 +286,18 @@
         const val = clamp(v, k);
         if (val == null) return;
         try {
-            if (!settings.prob || typeof settings.prob !== 'object') settings.prob = {};
-            settings.prob[k] = val;
-            if (k === 'chatReadNoReply') settings.readNoReplyChance = val;
+            overrides()[k] = val;
+            persistOverrides();
+            if (k === 'chatReadNoReply' && settings) settings.readNoReplyChance = val;
             if (typeof saveData === 'function') saveData();
         } catch (e) { }
     }
 
     function resetProb(k) {
         try {
-            if (settings.prob && typeof settings.prob === 'object') delete settings.prob[k];
-            if (k === 'chatReadNoReply') {
+            delete overrides()[k];
+            persistOverrides();
+            if (k === 'chatReadNoReply' && settings) {
                 const item = MAP[k];
                 settings.readNoReplyChance = item ? item.d : 0.2;
             }
@@ -273,9 +307,12 @@
 
     function resetAllProbs() {
         try {
-            settings.prob = {};
-            const item = MAP.chatReadNoReply;
-            settings.readNoReplyChance = item.d;
+            GLOBAL_PROB = {};
+            persistOverrides();
+            if (settings) {
+                const item = MAP.chatReadNoReply;
+                settings.readNoReplyChance = item ? item.d : 0.2;
+            }
             if (typeof saveData === 'function') saveData();
         } catch (e) { }
     }

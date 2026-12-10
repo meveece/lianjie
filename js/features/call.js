@@ -6,6 +6,9 @@
     const KEY_SIZE     = 'callWindowSize';
     const KEY_PILL_POS = 'callPillPos';
     const BG_LF_KEY    = 'callBgImageData';
+    /* 正在进行的通话存在共享层：换梦角会整页重载，靠它把通话接回来 */
+    const KEY_LIVE     = 'callLive';
+    const LIVE_MAX_MS  = 6 * 60 * 60 * 1000;
 
     const S = {
         enabled:         localStorage.getItem(KEY_ENABLED) !== 'false',
@@ -516,6 +519,90 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     }
     function fillNm(id) { const e = document.getElementById(id); if (e) e.textContent = getName(); }
 
+    /* ---------- 通话现场存档：换梦角会整页重载，靠它把电话接回来 ---------- */
+    function liveKey() { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_' + KEY_LIVE; }
+    function liveWho() { return S.liveName || getName(); }
+
+    function saveLive() {
+        if (!S.active || !S.startTime) return;
+        try {
+            let av = S.liveAvatar || '';
+            if (av && av.length > 180000) av = '';
+            localStorage.setItem(liveKey(), JSON.stringify({
+                sid: (typeof SESSION_ID !== 'undefined' ? SESSION_ID : ''),
+                startTime: S.startTime,
+                name: S.liveName || getName(),
+                avatar: av,
+                minimized: !!S.minimized,
+                size: S.size,
+                pos: S.pos,
+                pillPos: S.pillPos,
+                bg: (typeof S.bgImage === 'string' && S.bgImage.length < 300000) ? S.bgImage : ''
+            }));
+        } catch (e) { }
+    }
+
+    function clearLive() {
+        try { localStorage.removeItem(liveKey()); } catch (e) { }
+    }
+
+    function restoreLive() {
+        if (S.active) return;
+        let o = null;
+        try { o = JSON.parse(localStorage.getItem(liveKey()) || 'null'); } catch (e) { o = null; }
+        if (!o || !o.startTime) return;
+        if (Date.now() - Number(o.startTime) > LIVE_MAX_MS) { clearLive(); return; }
+        if (!S.enabled) { clearLive(); return; }
+
+        S.active = true;
+        S.startTime = Number(o.startTime);
+        S.elapsed = Date.now() - S.startTime;
+        S.liveName = o.name || '';
+        S.liveAvatar = o.avatar || '';
+        S.foreign = !!(o.sid && typeof SESSION_ID !== 'undefined' && o.sid !== SESSION_ID);
+        S.minimized = !!o.minimized;
+        if (o.size && o.size.w) S.size = o.size;
+        if (o.pos) S.pos = o.pos;
+        if (o.pillPos) S.pillPos = o.pillPos;
+        if (o.bg) S.bgImage = o.bg;
+
+        const src = S.liveAvatar;
+        ['call-conn-avatar', 'call-win-avatar', 'call-mini-av'].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.innerHTML = src
+                ? `<img src="${src}" alt="" style="width:100%;height:100%;object-fit:cover;">`
+                : `<i class="fas fa-user"></i>`;
+        });
+        ['call-conn-name', 'call-win-name', 'call-mini-name'].forEach(id => {
+            const e = document.getElementById(id);
+            if (e) e.textContent = liveWho();
+        });
+        applyBg();
+
+        const win = document.getElementById('call-window');
+        const body = document.getElementById('call-window-body');
+        const conn = document.getElementById('call-connecting-state');
+        const pill = document.getElementById('call-mini-pill');
+        const timerEl = document.getElementById('call-timer-display');
+        if (conn) conn.classList.remove('visible');
+        if (body) body.style.display = '';
+        if (timerEl) timerEl.textContent = fmt(S.elapsed);
+        if (S.minimized) {
+            if (win) win.classList.remove('visible');
+            if (pill) { pill.classList.add('visible'); positionPill(); }
+        } else {
+            if (pill) pill.classList.remove('visible');
+            positionWindow();
+            if (win) win.classList.add('visible');
+        }
+        tick();
+        scheduleTaHangup();
+        if (typeof showNotification === 'function') {
+            showNotification(`和「${liveWho()}」的通话还在进行 · ${fmt(S.elapsed)}`, 'info', 3000);
+        }
+    }
+
     function tick() {
         if (!S.active || !S.startTime) return;
         S.elapsed = Date.now() - S.startTime;
@@ -557,6 +644,12 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     }
 
     function sendCallEvent(icon, label, detail) {
+        /* 这通电话是别人的：别往当前这段聊天里写事件，只弹个提示 */
+        if (S.foreign) {
+            if (typeof showNotification === 'function')
+                showNotification([label, detail].filter(Boolean).join(' · '), 'info', 3000);
+            return;
+        }
         if (typeof window._addCallEvent === 'function') {
             window._addCallEvent(icon, label, detail);
         } else {
@@ -597,6 +690,8 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
     function startCall(isPartner) {
         if (!S.enabled) return;
         S.active = true; S.startTime = null; S.elapsed = 0;
+        S.liveName = ''; S.liveAvatar = ''; S.foreign = false;
+        clearLive();
         clearTimeout(S.hangupTimer);
         S.minimized = false; S.isPartnerCall = !!isPartner; S.immersive = false;
         document.getElementById('call-window')?.classList.remove('immersive');
@@ -643,10 +738,13 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
             S.connectingTimer = setTimeout(() => {
                 if (!S.active) return;
                 S.startTime = Date.now();
+                S.liveName = getName();
+                S.liveAvatar = getAvSrc() || '';
                 if (conn) conn.classList.remove('visible');
                 if (body) body.style.display = '';
                 tick();
                 scheduleTaHangup();
+                saveLive();
             }, 1400 + Math.random() * 1400);
         }
     }
@@ -655,9 +753,12 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         if (!S.active) return;
         const byPartner = !!(opts && opts.byPartner === true);
         const dur = S.elapsed;
+        const who = liveWho();
+        const wasForeign = !!S.foreign;
         S.active = false; S.startTime = null;
         cancelAnimationFrame(S.timerRAF);
         clearTimeout(S.connectingTimer); clearTimeout(S.incomingTimer); clearTimeout(S.hangupTimer);
+        clearLive();
 
         ['call-window','call-mini-pill','call-incoming-overlay'].forEach(id => {
             const e = document.getElementById(id);
@@ -675,9 +776,10 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         localStorage.setItem(KEY_SIZE, JSON.stringify(S.size));
         if (byPartner) {
             /* 是他挂的：不解释原因，时长照原来的格式写 */
-            if (dur >= 2000) sendCallEvent('fa-phone-slash', `${getName()}挂断了通话`, fmt(dur));
+            if (dur >= 2000) sendCallEvent('fa-phone-slash', `${who}挂断了通话`, fmt(dur));
             if (typeof showNotification === 'function')
-                showNotification(`「${getName()}」挂断了通话 · ${fmt(dur)}`, 'info', 3000);
+                showNotification(`「${who}」挂断了通话 · ${fmt(dur)}`, 'info', 3000);
+            S.liveName = ''; S.liveAvatar = ''; S.foreign = false;
             return;
         }
         sendCallMsg(dur);
@@ -685,6 +787,7 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
             showNotification(`通话结束 · ${fmt(dur)}`, 'info', 3000);
         else if (typeof showNotification === 'function' && dur <= 1500 && dur > 0)
             showNotification('通话已挂断', 'info', 2000);
+        S.liveName = ''; S.liveAvatar = ''; S.foreign = false;
     }
 
     function showIncomingCall() {
@@ -737,12 +840,14 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         document.getElementById('call-window')?.classList.remove('visible');
         const pill = document.getElementById('call-mini-pill');
         if (pill) { pill.classList.add('visible'); positionPill(); }
+        saveLive();
     }
     function restoreWindow() {
         S.minimized = false;
         const win = document.getElementById('call-window');
         if (win) { positionWindow(); win.classList.add('visible'); }
         document.getElementById('call-mini-pill')?.classList.remove('visible');
+        saveLive();
     }
 
     function toggleImmersive() {
@@ -931,6 +1036,8 @@ html:not([data-theme="dark"])[data-color-theme="black-white"] .message-sent{
         const late = () => {
             injectToolbarBtn();
             if (S.enabled) scheduleRandomCall();
+            /* 换梦角重载后，把之前那通电话接回来 */
+            try { restoreLive(); } catch (e) { console.warn('[call] 恢复通话失败', e); }
             const syncCallToggle = () => {
                 const tog = document.getElementById('call-enabled-toggle');
                 if (tog) {

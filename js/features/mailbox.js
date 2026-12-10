@@ -261,7 +261,8 @@
 
     function cardLine() {
         try {
-            if (typeof window.pickCardLine === 'function') return window.pickCardLine(50, null) || '';
+            /* 邮件正文要整句，长字卡不能砍成省略号 */
+            if (typeof window.pickCardLine === 'function') return window.pickCardLine(0, null) || '';
         } catch (e) { }
         return '';
     }
@@ -982,7 +983,26 @@
 
     function close() {
         if (!screen) return;
+        /* 关掉邮箱 = 里面的都看过了：不然首页那个红点永远不灭 */
+        try { markAllRead(); } catch (e) { }
         screen.classList.add('mb-hidden');
+    }
+
+    /* 未读清零：进过邮箱就把所有箱子的未读都算看过 */
+    function markAllRead() {
+        load();
+        let hit = false;
+        (S.mails || []).forEach(m => { if (m.unread) { m.unread = false; hit = true; } });
+        if (hit) save();
+        return hit;
+    }
+
+    function markBoxRead(boxId) {
+        load();
+        let hit = false;
+        (S.mails || []).forEach(m => { if (m.boxId === boxId && m.unread) { m.unread = false; hit = true; } });
+        if (hit) save();
+        return hit;
     }
 
     function maybeTaMail(force) {
@@ -1020,6 +1040,8 @@
         send: () => taSend(true),
         write: () => taSend(false),
         get unread() { load(); return S.mails.filter(m => m.unread).length; },
+        markAllRead: markAllRead,
+        markBoxRead: markBoxRead,
         get data() { return load(); }
     };
 })();

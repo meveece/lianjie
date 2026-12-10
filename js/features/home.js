@@ -233,19 +233,56 @@
         return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_' + name;
     }
 
+    /* 起始日属于「这一对」：每人各存各的，换梦角天数才会跟着变 */
     function storageKey() {
-        return sharedKey(STORE_KEY);
+        try { return getStorageKey('home_togetherDate'); } catch (e) { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'home_togetherDate'; }
+    }
+
+    function isoDay(ts) {
+        const d = new Date(ts);
+        if (isNaN(d.getTime())) return '';
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    }
+
+    /* 这个会话是哪天建的：没设过起始日的人，就用建会话那天当第一天 */
+    async function sessionStartDay() {
+        try {
+            const list = (await localforage.getItem((window.APP_PREFIX || 'CHAT_APP_V3_') + 'sessionList')) || [];
+            const me = list.find(s => s && s.id === SESSION_ID);
+            if (me && me.createdAt) return isoDay(me.createdAt);
+        } catch (e) { }
+        return '';
     }
 
     async function loadDate() {
         try {
-            /* 第一次拿到共享键时，把任意一个会话里的旧日期搬过来 */
-            try { if (window.CxShared && CxShared.adoptLA) await CxShared.adoptLA(STORE_KEY); } catch (e) { }
             const v = await localforage.getItem(storageKey());
-            if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) togetherDate = v;
+            if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) { togetherDate = v; return; }
         } catch (e) {
             console.warn('[home] 读取起始日失败', e);
         }
+        /* 老数据只有一份共用日期：先给当前这位继承一次，其他人各自按建会话那天算 */
+        try {
+            const flag = (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_togetherSplit';
+            if (!localStorage.getItem(flag)) {
+                let legacy = '';
+                try { if (window.CxShared && CxShared.adoptLA) await CxShared.adoptLA(STORE_KEY); } catch (e) { }
+                try { legacy = (await localforage.getItem(sharedKey(STORE_KEY))) || ''; } catch (e) { }
+                localStorage.setItem(flag, '1');
+                if (typeof legacy === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(legacy)) {
+                    togetherDate = legacy;
+                    try { await localforage.setItem(storageKey(), legacy); } catch (e) { }
+                    return;
+                }
+            }
+        } catch (e) { }
+        try {
+            const d = await sessionStartDay();
+            if (d) {
+                togetherDate = d;
+                try { await localforage.setItem(storageKey(), d); } catch (e) { }
+            }
+        } catch (e) { }
     }
 
     async function saveDate(v) {

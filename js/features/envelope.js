@@ -42,6 +42,28 @@ function isGroupChatNow() {
     return false;
 }
 
+/* 按会话 id 找这人的名字：群成员、梦角都能查 */
+async function nameOfSid(sid) {
+    if (!sid) return '';
+    try {
+        if (typeof SESSION_ID !== 'undefined' && sid === SESSION_ID && settings && settings.partnerName) return settings.partnerName;
+    } catch (e) { }
+    try {
+        if (window.CxShared && typeof CxShared.peers === 'function') {
+            const list = await CxShared.peers(true);
+            const hit = (list || []).find(p => p && p.id === sid);
+            if (hit && hit.name) return hit.name;
+        }
+    } catch (e) { }
+    try {
+        if (typeof groupChatSettings !== 'undefined' && groupChatSettings && Array.isArray(groupChatSettings.members)) {
+            const m = groupChatSettings.members.find(x => x && x.sid === sid);
+            if (m && m.name) return m.name;
+        }
+    } catch (e) { }
+    return '';
+}
+
 async function checkEnvelopeStatus() {
     if (isGroupChatNow()) return;
     await loadEnvelopeData();
@@ -59,12 +81,14 @@ async function checkEnvelopeStatus() {
             }
             if (!replierSid) replierSid = letter.toSid || '';
             const replyContent = await generateEnvelopeReplyText(replierSid);
+            const replyName = await nameOfSid(replierSid);
             const replyId = 'reply_' + Date.now() + '_' + Math.random().toString(36).substr(2,4);
             const inboxLetter = {
                 id: replyId,
                 refId: letter.id,
                 fromTa: !!letter.replyTo,
                 fromSid: replierSid || '',
+                fromName: replyName || letter.toName || '',
                 originalContent: letter.content,
                 content: replyContent,
                 receivedTime: Date.now(),
@@ -330,8 +354,9 @@ window.viewEnvLetter = function(section, id) {
     const toLine = document.getElementById('env-view-to-line');
     const greetingLine = document.getElementById('env-view-greeting-line');
     if (section === 'outbox') {
-        const partnerName = window.cxPartnerName ? window.cxPartnerName('亲爱的') : ((typeof settings !== 'undefined' && settings.partnerName) || '亲爱的');
-        if (toLine) toLine.textContent = `致 ${partnerName}：`;
+        /* 「致」写的是这封信当时寄给谁，不是现在在跟谁聊 */
+        const toName = letter.toName || (window.cxPartnerName ? window.cxPartnerName('亲爱的') : ((typeof settings !== 'undefined' && settings.partnerName) || '亲爱的'));
+        if (toLine) toLine.textContent = `致 ${toName}：`;
         if (greetingLine) greetingLine.textContent = '见字如面，望君安好。';
     } else {
         const myName = (typeof settings !== 'undefined' && settings.myName) || '你';
@@ -349,8 +374,9 @@ window.viewEnvLetter = function(section, id) {
         const myName = (typeof settings !== 'undefined' && settings.myName) || '你';
         if (signNameEl) signNameEl.textContent = myName;
     } else {
-        const partnerName = window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方');
-        if (signNameEl) signNameEl.textContent = partnerName;
+        /* 落款是写信的那位：B 写的信就签 B，不是现在正在聊的人 */
+        const fromName = letter.fromName || (window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方'));
+        if (signNameEl) signNameEl.textContent = fromName;
     }
 
     document.getElementById('env-edit-input').value = letter.content;
@@ -456,10 +482,11 @@ window.replyEnvLetter = function() {
     replyToId = letter.id;
     document.getElementById('env-compose-title').textContent = '回一封信';
     const quote = String(letter.content || '').split('\n').filter(Boolean).slice(0, 3)
-        .map(line => '> ' + (line.length > 30 ? line.slice(0, 30) + '…' : line)).join('\n');
+        .map(line => '> ' + line).join('\n');
     const box = document.getElementById('envelope-input');
     box.value = quote ? quote + '\n\n' : '';
-    box.placeholder = `写给「${window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方')}」…`;
+    const replyWho = letter.fromName || (window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方'));
+    box.placeholder = `写给「${replyWho}」…`;
     const info2 = document.getElementById('env-reply-time-info');
     if (info2) info2.textContent = '他收到回信后，大概 1-3 小时就会再写给你';
     box.focus();
@@ -482,6 +509,20 @@ function handleSendEnvelope() {
 
     const isReply = !!replyToId;
     const sendToChat = document.getElementById('env-send-to-chat').checked;
+    /* 收信的人：回信就是原来写信的那位，新写的才是当前梦角 */
+    let toName = '';
+    let toSid = '';
+    if (isReply) {
+        const srcLetter = envelopeData.inbox.find(l => l.id === replyToId);
+        if (srcLetter) {
+            toName = srcLetter.fromName || '';
+            toSid = srcLetter.fromSid || '';
+        }
+    }
+    if (!toName) {
+        toName = (window.cxPartnerName ? window.cxPartnerName('对方') : ((typeof settings !== 'undefined' && settings.partnerName) || '对方'));
+        toSid = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
+    }
     if (sendToChat) {
         addMessage({ id: Date.now(), sender: 'user', text: `${isReply ? '【回信】' : '【寄出的信】'}\n${text}`, timestamp: new Date(), status: 'sent', type: 'normal' });
     }
@@ -494,7 +535,8 @@ function handleSendEnvelope() {
         id: newId, content: text,
         sentTime: Date.now(), replyTime,
         status: 'pending',
-        toSid: (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '',
+        toName: toName,
+        toSid: toSid || ((typeof SESSION_ID !== 'undefined') ? SESSION_ID : ''),
         replyTo: isReply ? replyToId : ''
     });
     if (isReply) {

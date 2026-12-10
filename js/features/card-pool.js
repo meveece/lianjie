@@ -95,8 +95,10 @@
             const t = list[Math.floor(Math.random() * list.length)];
             // 记一次使用：回复库里每张字卡右下角的次数就是这里累加的
             try { if (window.CardUse) window.CardUse.add(t); } catch (e) { }
-            const lim = maxLen || 60;
-            return t.length > lim ? t.slice(0, lim) + '…' : t;
+            /* maxLen 传 0 = 不截断，正文类（邮件/信/朋友圈）要整句 */
+            const lim = (maxLen == null) ? 60 : Number(maxLen);
+            if (lim > 0 && t.length > lim) return t.slice(0, lim) + '…';
+            return t;
         }
         if (!fb.length) return '';
         return fb[Math.floor(Math.random() * fb.length)];
@@ -135,8 +137,9 @@
         if (list.length) {
             const t = list[Math.floor(Math.random() * list.length)];
             try { if (window.CardUse) window.CardUse.add(t); } catch (e) { }
-            const lim = maxLen || 60;
-            return t.length > lim ? t.slice(0, lim) + '…' : t;
+            const lim = (maxLen == null) ? 60 : Number(maxLen);
+            if (lim > 0 && t.length > lim) return t.slice(0, lim) + '…';
+            return t;
         }
         if (!fb.length) return '';
         return fb[Math.floor(Math.random() * fb.length)];

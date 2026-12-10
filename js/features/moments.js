@@ -612,8 +612,9 @@
     const AI_POST_MAX = 3;               // 一次打开页面最多自动发几条
 
     function cardLine(maxLen, fallback) {        try {
+            /* 朋友圈正文不砍句：字卡多长就发多长 */
             if (typeof window.pickCardLine === 'function') {
-                const t = window.pickCardLine(maxLen || 48, fallback);
+                const t = window.pickCardLine(maxLen == null ? 0 : maxLen, fallback);
                 if (t) return t;
             }
         } catch (e) { }
