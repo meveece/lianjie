@@ -10,13 +10,13 @@
     'use strict';
 
     const CFG = {
-        bootChance: 0.04,        // 进站 40 秒后掷一次
+        bootChance: 0.05,        // 进站 40 秒后掷一次
         tickChance: 0.05,        // 之后每 8 分钟掷一次
         tickMs: 8 * 60 * 1000,
         cooldown: 30 * 60 * 1000,
         pleaPass: 0.85,          // 求饶被放过的概率
         ignoreAngry: 0.30,       // 无视之后对方生气的概率
-        lockChance: 0.30,        // 生气之后再锁屏的概率
+        lockChance: 0.10,        // 生气之后再锁屏的概率
         lockSeconds: 30,
         pleaChance: 0.75,        // 锁屏上求饶被放过的概率（只有一次机会）
         busyPass: 0.90,          // 说「我在忙」被放过的概率
@@ -24,13 +24,13 @@
         busyExtra: 15 * 60 * 1000 // 说了在忙，下一次查岗往后推多久
     };
     if (window.BindProb) window.BindProb(CFG, {
-        bootChance: 'patrolMeBoot',
-        tickChance: 'patrolMeTick',
+        bootChance: 'patrolChance',
+        tickChance: 'patrolChance',
         pleaPass: 'patrolMePlea',
         busyPass: 'patrolMeBusy',
         busyLockPass: 'patrolMeBusyLock',
         ignoreAngry: 'patrolMeAngry',
-        lockChance: 'patrolMeLock',
+        lockChance: 'lockChance',
         pleaChance: 'patrolMeLockPlea'
     });
 

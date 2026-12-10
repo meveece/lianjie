@@ -197,6 +197,26 @@
                         <span class="wx-yen">¥</span>
                         <input class="wx-amount" id="wx-amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00">
                     </div>
+
+                    <!-- 群聊才出现：给谁 / 红包个数 -->
+                    <div class="wx-grp" id="wx-grp" style="display:none;">
+                        <div class="wx-fld" id="wx-to-row">
+                            <span class="wx-fld-l" id="wx-to-label">转给</span>
+                            <select class="wx-sel" id="wx-to"></select>
+                        </div>
+                        <div class="wx-fld" id="wx-rp-type-row" style="display:none;">
+                            <span class="wx-fld-l">红包</span>
+                            <div class="wx-seg">
+                                <button class="wx-seg-b active" data-rpmode="group">群抢红包</button>
+                                <button class="wx-seg-b" data-rpmode="one">指定对象</button>
+                            </div>
+                        </div>
+                        <div class="wx-fld" id="wx-rp-count-row" style="display:none;">
+                            <span class="wx-fld-l">个数</span>
+                            <input class="wx-num" id="wx-rp-count" type="number" inputmode="numeric" min="2" step="1" placeholder="2">
+                        </div>
+                    </div>
+
                     <input class="rs-input" id="wx-memo" type="text" maxlength="24" placeholder="附一句话（可不填）">
                     <div class="wx-quick" id="wx-quick">
                         <button class="wx-quick-btn" data-amt="5.20">5.20</button>
@@ -261,6 +281,17 @@
         });
 
         document.getElementById('wx-send').addEventListener('click', send);
+        /* 群红包：群抢 / 指定对象 */
+        const segBox = document.getElementById('wx-rp-type-row');
+        if (segBox) {
+            segBox.addEventListener('click', (e) => {
+                const b2 = e.target.closest('[data-rpmode]');
+                if (!b2) return;
+                rpMode = b2.dataset.rpmode === 'one' ? 'one' : 'group';
+                segBox.querySelectorAll('[data-rpmode]').forEach(x => x.classList.toggle('active', x.dataset.rpmode === rpMode));
+                syncGroupUI();
+            });
+        }
         document.getElementById('wx-pocket-send').addEventListener('click', sendPocket);
         document.getElementById('wx-stash-find').addEventListener('click', () => stashAction('find'));
         document.getElementById('wx-stash-keep').addEventListener('click', () => stashAction('keep'));
@@ -305,6 +336,7 @@
         const sendBtn = document.getElementById('wx-send');
         if (sendBtn) sendBtn.textContent = k === 'redpacket' ? '把红包塞进去' : '塞进对话里';
         if (k === 'stash') renderBal();
+        syncGroupUI();
     }
 
     function open() {
@@ -316,6 +348,12 @@
         document.getElementById('wx-amount').value = '';
         document.getElementById('wx-memo').value = '';
         document.getElementById('wx-pocket-amount').value = '';
+        const cntInp = document.getElementById('wx-rp-count');
+        if (cntInp) cntInp.value = '';
+        rpMode = 'group';
+        const segBox0 = document.getElementById('wx-rp-type-row');
+        if (segBox0) segBox0.querySelectorAll('[data-rpmode]').forEach(x => x.classList.toggle('active', x.dataset.rpmode === 'group'));
+        fillToList();
         switchKind('transfer');
         renderBal();
         sheet.classList.remove('rs-hidden');
@@ -329,8 +367,53 @@
         if (sheet) sheet.classList.add('rs-hidden');
     }
 
+    /* ---------- 群聊：成员名单 / 红包类型 ---------- */
+    let rpMode = 'group';
+
+    function grpMembers() {
+        try {
+            const l = (window.GroupRoles && window.GroupRoles.members) ? window.GroupRoles.members() : [];
+            return Array.isArray(l) ? l.filter(m => m && m.name) : [];
+        } catch (e) { return []; }
+    }
+    function fillToList() {
+        const sel = document.getElementById('wx-to');
+        if (!sel) return;
+        const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        sel.innerHTML = '<option value="">选一个人（必选）</option>' +
+            grpMembers().map((m, i) => `<option value="${i}">${esc(m.name)}</option>`).join('');
+    }
+    function pickedMember() {
+        const sel = document.getElementById('wx-to');
+        if (!sel) return null;
+        if (sel.value === '' || sel.value == null) return null;
+        const m = grpMembers()[Number(sel.value)];
+        return m || null;
+    }
+    function syncGroupUI() {
+        const wrap = document.getElementById('wx-grp');
+        if (!wrap) return;
+        const isGrp = !!(window.cxIsGroup && window.cxIsGroup());
+        wrap.style.display = isGrp ? 'block' : 'none';
+        if (!isGrp) return;
+        const isRp = kind === 'redpacket';
+        const toRow = document.getElementById('wx-to-row');
+        const typeRow = document.getElementById('wx-rp-type-row');
+        const cntRow = document.getElementById('wx-rp-count-row');
+        const toLabel = document.getElementById('wx-to-label');
+        if (typeRow) typeRow.style.display = isRp ? 'flex' : 'none';
+        if (cntRow) cntRow.style.display = (isRp && rpMode === 'group') ? 'flex' : 'none';
+        if (toRow) toRow.style.display = (!isRp || rpMode === 'one') ? 'flex' : 'none';
+        if (toLabel) toLabel.textContent = isRp ? '给谁' : '转给';
+        const amtEl = document.getElementById('wx-amount');
+        if (amtEl) amtEl.placeholder = (isRp && rpMode === 'group') ? '总金额' : '0.00';
+        const cntEl = document.getElementById('wx-rp-count');
+        if (cntEl && !cntEl.value) cntEl.placeholder = String(Math.max(2, grpMembers().length + 1));
+    }
+
     /* ---------- 我发出去：转账 / 红包 ---------- */
     function send() {
+        const isGrp = !!(window.cxIsGroup && window.cxIsGroup());
         const raw = document.getElementById('wx-amount').value;
         const amt = round2(parseFloat(raw));
         if (!(amt > 0)) {
@@ -345,6 +428,103 @@
             return;
         }
 
+        /* ---------- 群聊 ---------- */
+        if (isGrp) {
+            if (isRp && window.GroupRedPacket) {
+                if (rpMode === 'one') {
+                    const who = pickedMember();
+                    if (!who) { showNotification('指定红包得先选一个人', 'warning', 2400); return; }
+                    if (window.GroupRedPacket.sendToOne(amt, who, memo)) {
+                        b.me = round2(b.me - amt);
+                        saveBal();
+                        close();
+                        showNotification(`红包已发给「${who.name}」¥${amt.toFixed(2)}`, 'success', 2400);
+                    } else {
+                        showNotification('发送失败，试试重开页面', 'warning', 2400);
+                    }
+                    return;
+                }
+                const cntRaw = document.getElementById('wx-rp-count');
+                const cnt = Math.round(Number(cntRaw && cntRaw.value) || 0);
+                const real = (typeof window.GroupRedPacket.sendMine === 'function')
+                    ? window.GroupRedPacket.sendMine(amt, memo, cnt)
+                    : false;
+                if (!real) {
+                    showNotification('个数不对：至少要 2 份，且金额要够每一份都有一分', 'warning', 2800);
+                    return;
+                }
+                b.me = round2(b.me - amt);
+                saveBal();
+                close();
+                showNotification(`红包已发到群里 ¥${amt.toFixed(2)} · ${real} 份`, 'success', 2400);
+                return;
+            }
+
+            /* 群里的转账：必须指名转给谁 */
+            const to = pickedMember();
+            if (!to) { showNotification('群聊里转账要先选转给谁', 'warning', 2600); return; }
+            const gid = Date.now() + Math.random();
+            try {
+                addMessage({
+                    id: gid,
+                    sender: 'user',
+                    text: '',
+                    type: 'normal',
+                    special: {
+                        kind: 'transfer', amount: amt, memo, state: 'pending', dir: 'out',
+                        toName: to.name, toSid: to.sid || null
+                    },
+                    timestamp: new Date(),
+                    status: 'sent',
+                    favorited: false,
+                    note: null
+                });
+                if (typeof playSound === 'function') playSound('message');
+            } catch (e) {
+                showNotification('发送失败，试试重开页面', 'warning', 2400);
+                return;
+            }
+            b.me = round2(b.me - amt);
+            saveBal();
+            close();
+            setTimeout(() => {
+                const msg = findMsg(gid);
+                const accept = Math.random() < (typeof window.prob === 'function' ? window.prob('walletAccept', 0.75) : 0.75);
+                const bal2 = getBal();
+                if (accept) {
+                    bal2.ta = round2(bal2.ta + amt);
+                    if (msg && msg.special) msg.special.state = 'accepted';
+                    saveBal();
+                    sysMsg(`「${to.name}」已收下 ¥${amt.toFixed(2)}`);
+                } else {
+                    bal2.me = round2(bal2.me + amt);
+                    if (msg && msg.special) msg.special.state = 'returned';
+                    saveBal();
+                    sysMsg(`「${to.name}」把 ¥${amt.toFixed(2)} 退了回来`);
+                }
+                refreshChat();
+                setTimeout(() => {
+                    const line = cardLine(40);
+                    if (!line) return;   /* 不自带台词 */
+                    addMessage({
+                        id: Date.now() + Math.random(),
+                        sender: to.name,
+                        text: line,
+                        type: 'normal',
+                        timestamp: new Date(),
+                        status: 'received',
+                        favorited: false,
+                        note: null,
+                        groupSid: to.sid || null,
+                        groupName: to.name
+                    });
+                    refreshChat();
+                }, 1200 + Math.random() * 1800);
+            }, 2400 + Math.random() * 2200);
+            return;
+        }
+
+        /* ---------- 单聊 ---------- */
         const msgId = Date.now() + Math.random();
         try {
             addMessage({

@@ -14,7 +14,7 @@
     ];
 
     const CFG = {
-        warnChance: 0.08,       // 每次对方回完话，8% 概率来一张警告
+        warnChance: 0.10,       // 每次对方回完话，10% 概率来一张警告
         hitBackChance: 0.45,    // 我扔完，对方 45% 概率扔回来
         cleanAgreeChance: 0.55, // 我请求擦干净时，对方 55% 同意
         softChance: 0.55,       // 求饶后对方 55% 心软，剩下 45% 直接拒绝
@@ -22,11 +22,11 @@
         meDodgeChance: 0.6,     // 他扔回来时，我点躲开有 60% 概率真躲掉
         warnIgnoreAngry: 0.3,   // 无视警告之后对方生气的概率
         warnIgnoreCountdown: 0.55, // 无视之后先来一轮 3-2-1 再问一遍的概率
-        warnLockChance: 0.35,   // 生气之后再锁屏的概率
+        warnLockChance: 0.10,   // 生气之后再锁屏的概率
         warnLockSeconds: 30
     };
     if (window.BindProb) window.BindProb(CFG, {
-        warnChance: 'teaseWarn',
+        warnChance: 'lockChance',
         hitBackChance: 'teaseHitBack',
         cleanAgreeChance: 'teaseCleanAgree',
         softChance: 'teaseSoft',
@@ -34,7 +34,7 @@
         meDodgeChance: 'teaseMeDodge',
         warnIgnoreAngry: 'teaseIgnoreAngry',
         warnIgnoreCountdown: 'teaseWarnCountdown',
-        warnLockChance: 'teaseWarnLock'
+        warnLockChance: 'lockChance'
     });
 
     function esc(s) {

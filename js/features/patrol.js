@@ -390,6 +390,8 @@
     }
 
     function taSelfState(force) {
+        /* 概率调到 0 就是彻底不报，连「刚进站那一次」也不给 */
+        if (!(Number(SELF_CFG.chance) > 0)) return false;
         let last = 0;
         try { last = Number(localStorage.getItem(selfStateKey()) || 0); } catch (e) { }
         if (!force) {

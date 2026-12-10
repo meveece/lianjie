@@ -246,6 +246,25 @@
         return (S.mails || []).filter(m => m.boxId === boxId && m.unread).length;
     }
 
+    /* 名字只认箱子是谁的，不认邮件里存的那个旧名字：
+       箱子改过名/换过人之后，存的 fromName 会跟外面标签对不上 */
+    function nameOfBox(boxId) {
+        if (!boxId) return '';
+        const b = (S.boxes || []).find(x => x.id === boxId);
+        if (!b) return '';
+        if (b.owner === 'me') return myName();
+        return String(b.name || '').replace(/的邮箱$/, '');
+    }
+
+    function fromNameOf(m) {
+        return nameOfBox(m.fromBoxId) || String(m.fromName || '').trim();
+    }
+
+    function toNameOf(m) {
+        const byBox = nameOfBox(m.boxId);
+        return byBox || String(m.toName || '').trim();
+    }
+
     function fmtTime(t) {
         const d = new Date(t);
         const now = new Date();
@@ -577,7 +596,7 @@
             ${mails.length ? mails.map(m => `
                 <button class="mb-row ${m.unread ? 'unread' : ''}" data-mail="${m.id}">
                     <div class="mb-row-top">
-                        <b>${m.fromName}</b>
+                        <b>${esc(fromNameOf(m))}</b>
                         ${m.kind === 'bill' ? '<span class="mb-tag">账单</span>' : ''}
                         <em>${fmtTime(m.time)}</em>
                     </div>
@@ -640,10 +659,10 @@
             <div class="mb-detail">
                 <div class="mb-detail-sub">${m.subject}</div>
                 <div class="mb-detail-meta">
-                    <span>${m.fromName} &lt;${m.fromAddr || '—'}&gt;</span>
+                    <span>${esc(fromNameOf(m))} &lt;${m.fromAddr || '—'}&gt;</span>
                     <em>${new Date(m.time).toLocaleString('zh-CN')}</em>
                 </div>
-                <div class="mb-detail-to">收件人：${m.toName}</div>
+                <div class="mb-detail-to">收件人：${esc(toNameOf(m))}</div>
                 ${m.kind === 'bill' ? `<div class="mb-bill"><i class="fas fa-receipt"></i>亲密付账单 · ${money(m.meta && m.meta.amount)}</div>` : ''}
                 <div class="mb-detail-body">${bodyHTML(m.body)}</div>
                 ${(m.replies || []).length ? `<div class="mb-replies">${m.replies.map(r => `

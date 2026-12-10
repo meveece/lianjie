@@ -18,6 +18,8 @@
         favorite: 0.13,   // 收藏概率
         cooldownMs: 20000 // 两次花样之间的冷却
     };
+    /* 偷字卡概率接到面板上，全站一张表，所有梦角共用同一个值 */
+    if (window.BindProb) window.BindProb(CFG, { steal: 'trickSteal' });
 
     let lastAt = 0;
     let started = false;
@@ -82,7 +84,7 @@
     function noRecall(msg) {
         const sp = msg && msg.special;
         if (!sp) return false;
-        return sp.kind === 'transfer' || sp.kind === 'redpacket' || sp.kind === 'gift';
+        return sp.kind === 'transfer' || sp.kind === 'redpacket' || sp.kind === 'grouprp' || sp.kind === 'gift';
     }
 
     function recall(id) {

@@ -8080,18 +8080,18 @@ html[data-theme="dark"] .input-field #voice-btn { color: #6f6f73; }
 
 .arc-dpad {
     display: grid;
-    grid-template-columns: repeat(3, 44px);
-    grid-template-rows: repeat(2, 42px);
-    gap: 6px;
+    grid-template-columns: repeat(3, 58px);
+    grid-template-rows: repeat(2, 54px);
+    gap: 8px;
     justify-content: center;
 }
 
 .arc-key {
-    border-radius: 13px;
+    border-radius: 16px;
     border: 1px solid rgba(var(--accent-color-rgb), 0.22);
     background: rgba(var(--accent-color-rgb), 0.10);
     color: var(--accent-color);
-    font-size: 15px;
+    font-size: 21px;
     display: flex;
     align-items: center;
     justify-content: center;

@@ -233,9 +233,13 @@
         return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_' + name;
     }
 
-    /* 起始日属于「这一对」：每人各存各的，换梦角天数才会跟着变 */
+    /* 起始日属于「这一对」：每人各存各的，换梦角天数才会跟着变。
+       这里不能用 core 里那个 getStorageKey——它在闭包里，外面的文件拿不到，
+       以前一取就报错退回到「全站同一个键」，所以换人永远不变。 */
     function storageKey() {
-        try { return getStorageKey('home_togetherDate'); } catch (e) { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'home_togetherDate'; }
+        const pfx = window.APP_PREFIX || 'CHAT_APP_V3_';
+        const sid = (typeof SESSION_ID !== 'undefined' && SESSION_ID) ? SESSION_ID : 'noSid';
+        return pfx + sid + '_home_togetherDate';
     }
 
     function isoDay(ts) {
@@ -261,13 +265,17 @@
         } catch (e) {
             console.warn('[home] 读取起始日失败', e);
         }
-        /* 老数据只有一份共用日期：先给当前这位继承一次，其他人各自按建会话那天算 */
+        /* 老数据只有一份共用日期：只给第一个进来的人继承，其他人各自按建会话那天算 */
         try {
-            const flag = (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_togetherSplit';
+            const flag = (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_togetherSplit2';
             if (!localStorage.getItem(flag)) {
                 let legacy = '';
                 try { if (window.CxShared && CxShared.adoptLA) await CxShared.adoptLA(STORE_KEY); } catch (e) { }
                 try { legacy = (await localforage.getItem(sharedKey(STORE_KEY))) || ''; } catch (e) { }
+                /* 上一版误写到共用常量键上的那份也认回来 */
+                try {
+                    if (!legacy) legacy = (await localforage.getItem((window.APP_PREFIX || 'CHAT_APP_V3_') + STORE_KEY)) || '';
+                } catch (e) { }
                 localStorage.setItem(flag, '1');
                 if (typeof legacy === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(legacy)) {
                     togetherDate = legacy;

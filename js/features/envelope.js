@@ -27,6 +27,31 @@ async function loadEnvelopeData() {
         await localforage.removeItem(getStorageKey('pending_envelope'));
         saveEnvelopeData();
     }
+    try { await backfillLetterNames(); } catch (e) { }
+}
+
+/* 信里存的名字可能是旧的：按 sid 重新对一遍，别让列表和外面对不上 */
+async function backfillLetterNames() {
+    if (!window.CxShared || typeof CxShared.peers !== 'function') return;
+    let list = [];
+    try { list = await CxShared.peers(true); } catch (e) { list = []; }
+    const map = {};
+    (list || []).forEach(p => { if (p && p.id) map[p.id] = p.name || ''; });
+    try {
+        if (typeof SESSION_ID !== 'undefined' && SESSION_ID && settings && settings.partnerName) map[SESSION_ID] = settings.partnerName;
+    } catch (e) { }
+    let hit = false;
+    (envelopeData.inbox || []).forEach(l => {
+        if (!l || !l.fromSid) return;
+        const n = map[l.fromSid];
+        if (n && l.fromName !== n) { l.fromName = n; hit = true; }
+    });
+    (envelopeData.outbox || []).forEach(l => {
+        if (!l || !l.toSid) return;
+        const n = map[l.toSid];
+        if (n && l.toName !== n) { l.toName = n; hit = true; }
+    });
+    if (hit) saveEnvelopeData();
 }
 
 function saveEnvelopeData() {

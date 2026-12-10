@@ -59,6 +59,7 @@
             return g ? ('[礼物] ' + g) : '[礼物]';
         }
         if (sp.kind === 'redpacket') return '[红包]';
+        if (sp.kind === 'grouprp') return '[群红包] ' + (Number(sp.total) || 0).toFixed(2);
         if (sp.kind === 'transfer') return sp.memo ? ('[转账] ' + sp.memo) : '[转账]';
         if (sp.kind === 'order') return '[订单]';
         if (sp.survey) return sp.survey.title ? ('[问卷] ' + sp.survey.title) : '[问卷]';

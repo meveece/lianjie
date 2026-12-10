@@ -72,7 +72,9 @@
             failed: Array.isArray(raw.failed) ? raw.failed.filter(f => f && f.text).map(f => ({
                 id: String(f.id || ''),
                 text: String(f.text || '').slice(0, 300),
-                ts: Number(f.ts || 0)
+                ts: Number(f.ts || 0),
+                name: String(f.name || ''),
+                sid: String(f.sid || '')
             })) : [],
             notes: Array.isArray(raw.notes) ? raw.notes.filter(n => n && (n.t || n.b)).map(n => ({
                 id: String(n.id || ('n' + Math.random().toString(36).slice(2, 8))),
@@ -223,6 +225,9 @@
     function summaryOf(m) {
         if (m.recalled) return '撤回了一条消息';
         const sp = m.special || null;
+        if (sp && sp.kind === 'grouprp') {
+            return '[群红包] ¥' + Number(sp.total || 0).toFixed(2) + ' · ' + (sp.from || '');
+        }
         if (sp && (sp.kind === 'transfer' || sp.kind === 'redpacket')) {
             const amt = Number(sp.amount || 0).toFixed(2);
             return '[' + (sp.kind === 'redpacket' ? '红包' : '转账') + '] ¥' + amt + (sp.memo ? ' · ' + sp.memo : '');
@@ -250,6 +255,12 @@
             if (m.type === 'system' || m.sender === 'system' || m.sender == null) return;
             const ts = new Date(m.timestamp).getTime() || 0;
             const isTa = m.sender !== 'user';
+            /* 谁说的就记谁：群聊里 A 和 B 都在，不能一律按「他」算 */
+            let spName = '';
+            if (isTa) {
+                if (m.groupName) spName = String(m.groupName);
+                else if (typeof m.sender === 'string' && m.sender && m.sender !== 'partner') spName = m.sender;
+            }
             out.push({
                 side: isTa ? 'ta' : 'me',
                 ts: ts,
@@ -257,6 +268,8 @@
                 img: (!m.recalled && m.image) ? m.image : '',
                 recalled: !!m.recalled,
                 failed: false,
+                name: spName,
+                sid: m.groupSid || '',
                 mood: (isTa && !m.recalled && !m.image) ? moodFor(m) : ''
             });
         });
@@ -265,7 +278,7 @@
             const fid = String(f.id || '');
             if (fid && seenFail[fid]) return;
             if (fid) seenFail[fid] = 1;
-            out.push({ id: fid, side: 'ta', ts: f.ts, text: f.text, img: '', recalled: false, failed: true });
+            out.push({ id: fid, side: 'ta', ts: f.ts, text: f.text, img: '', recalled: false, failed: true, name: f.name || '', sid: f.sid || '' });
         });
         /* 兜底：聊天里那条「没发出去」的淡提示本身就是凭据。
            万一 hisPhone 这份存档丢了 / 被覆盖，照提示里的原文补回来，不至于只有提示没内容 */
@@ -285,7 +298,9 @@
                 text: txt,
                 img: '',
                 recalled: false,
-                failed: true
+                failed: true,
+                name: String(m.failName || ''),
+                sid: String(m.failSid || '')
             });
         });
         /* 没发出去的不算聊天记录：永久保留，点左边的 ! 才清掉；只封顶条数，免得越攒越多 */
@@ -395,6 +410,35 @@
         if (num) num.textContent = String(n);
     }
 
+    /* 这一条是谁的：群聊里按发言人和 sid 认，认不出才退回「他」 */
+    function entryName(e) {
+        const n = (e && e.name) ? String(e.name) : '';
+        if (n) return n;
+        if (e && e.sid) {
+            try {
+                const rn = (window.CxShared && CxShared.nameOfSid) ? CxShared.nameOfSid(e.sid) : '';
+                if (rn) return rn;
+            } catch (er) { }
+        }
+        return partnerName();
+    }
+    function entryAvatar(e) {
+        if (e && e.sid) {
+            try {
+                const av = (window.CxShared && CxShared.avatarOfSid) ? CxShared.avatarOfSid(e.sid) : '';
+                if (av) return av;
+            } catch (er) { }
+        }
+        if (e && e.name && e.name !== partnerName()) {
+            try {
+                const l = (window.GroupRoles && GroupRoles.members) ? GroupRoles.members() : [];
+                const hit = (l || []).find(m => m && m.name === e.name && m.avatar);
+                if (hit) return hit.avatar;
+            } catch (er) { }
+        }
+        return partnerAvatar();
+    }
+
     function renderChat(keepScroll) {
         if (!screen) return;
         const box = screen.querySelector('#hp-msgs');
@@ -420,7 +464,7 @@
             const who = e.side === 'me' ? 'me' : 'ta';
             const ava = e.side === 'me'
                 ? avatarHTML(myAvatar(), myName(), 'is-me')
-                : avatarHTML(partnerAvatar(), partnerName(), 'is-ta');
+                : avatarHTML(entryAvatar(e), entryName(e), 'is-ta');
 
             const body = e.img
                 ? `<img class="hp-img" src="${esc(e.img)}" alt="">${e.text ? `<span>${esc(e.text)}</span>` : ''}`
@@ -678,7 +722,7 @@
         const all = (window.ExtraLib && window.ExtraLib.PROBS) || [];
         if (!all.length) { body.innerHTML = '<div class="hp-empty">概率表还没加载好。</div>'; return; }
         /* 面板只摊开对外公开的那几项，其它都走默认值 */
-        const list = all.filter(p => p.p);
+        const list = all.filter(p => p.p && !p.hide);
         const bar = screen.querySelector('#hp-prob-bar');
         const ttl = screen.querySelector('#hp-prob .hp-chat-title span');
         if (ttl) ttl.textContent = '共 ' + list.length + ' 项';
@@ -1397,7 +1441,7 @@
         const t = String(text || '').trim();
         if (!t) return;
         if (Math.random() < p('hpFail', FAIL_CHANCE)) {
-            S.failed.push({ id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() });
+            S.failed.push({ id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now(), name: partnerName(), sid: hpSid() });
             save();
             renderChat();
             markHushed();
@@ -1418,7 +1462,7 @@
                 ...(mood ? { mood: mood } : {})
             });
         } catch (e) {
-            S.failed.push({ id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() });
+            S.failed.push({ id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now(), name: partnerName(), sid: hpSid() });
             save();
         }
         renderChat();
@@ -1824,8 +1868,9 @@
     }
 
     function open(keepSid) {
-        /* 从主页点进来：这台手机属于主页选的那位；从聊天点进来则沿用那个人 */
-        if (!keepSid) sidOverride = '';
+        /* 从主页点进来：这台手机属于主页选的那位（主页会显式传 sid）；
+           没传就按「正在聊的这个人」算，别拿主页挂着的那位顶替 */
+        if (!keepSid) sidOverride = (typeof SESSION_ID !== 'undefined' && SESSION_ID) ? SESSION_ID : '';
         load();
         loadViewMsgs();
         fishMigrateLegacy();
@@ -1921,13 +1966,18 @@
             showView(v);
         },
         /* 主聊天里他「没发出去」的那句，落在他的手机 → 聊天里 */
-        pushFailed: function (text) {
+        pushFailed: function (text, who) {
             const t = String(text || '').trim();
             if (!t) return '';
             /* 这条属于正在聊的这个人，不是主页上挂着的那位 */
             sidOverride = (typeof SESSION_ID !== 'undefined') ? SESSION_ID : '';
             load();
             const rec = { id: String(Date.now() + Math.random()), text: t.slice(0, 300), ts: Date.now() };
+            /* 群聊里要知道是哪个人没发出去，不能记成另一个人的 */
+            if (who && (who.name || who.sid)) {
+                rec.name = String(who.name || '');
+                rec.sid = String(who.sid || '');
+            }
             S.failed.push(rec);
             save();
             if (screen && !screen.classList.contains('hp-hidden')) renderChat();

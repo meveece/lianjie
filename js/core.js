@@ -1244,6 +1244,7 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         const _isRp = _pay.kind === 'redpacket';
         const _amt = Number(_pay.amount || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
         const _memo = _esc(_pay.memo || '') || (_isRp ? '恭喜发财，大吉大利' : '转账');
+        const _toName = _pay.toName ? _esc(_pay.toName) : '';
         const _ps = _pay.state || 'accepted';
         const _stateChip = _ps === 'pending'
             ? (msg.sender === 'user' ? '等对方领取' : '待你处理')
@@ -1251,12 +1252,53 @@ function createMessageFragment(msg, prevMsg, nextMsg, lastSenderRef) {
         const _canAnswer = (_ps === 'pending' && msg.sender !== 'user' && typeof window.PayFlow === 'object');
         messageHTML = `<div class="pay-card ${_isRp ? 'pay-rp' : 'pay-tr'} ${_ps === 'returned' ? 'pay-returned' : ''}">
             <span class="pay-icon"><i class="fas ${_isRp ? 'fa-gift' : 'fa-yen-sign'}"></i></span>
-            <span class="pay-body"><b>¥${_amt}</b><em>${_memo}</em></span>
+            <span class="pay-body"><b>¥${_amt}</b><em>${_memo}${_toName ? ' · 转给 ' + _toName : ''}</em></span>
             <span class="pay-tag">${_isRp ? '红包' : '转账'}<em class="pay-state">${_stateChip}</em></span>
         </div>${_canAnswer ? `<div class="pay-acts">
             <button class="pay-act yes" data-pay-act="accept" data-pay-id="${_esc(String(msg.id))}">收下</button>
             <button class="pay-act no" data-pay-act="return" data-pay-id="${_esc(String(msg.id))}">退还</button>
         </div>` : ''}`;
+    } else if (msg.special && msg.special.kind === 'grouprp') {
+        /* 群红包：谁发的、总共多少、几份、谁抢了多少 */
+        const _rEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+        const _rp = msg.special;
+        const _grabs = Array.isArray(_rp.grabs) ? _rp.grabs : [];
+        const _cnt = Number(_rp.count || 0);
+        const _left = Math.max(0, _cnt - _grabs.length);
+        const _done = _rp.state !== 'pending' || _left <= 0;
+        const _mine = _grabs.find(g => g.mine) || null;
+        const _own = !!_rp.mine;
+        const _to = _rp.to ? String(_rp.to) : '';
+        const _best = _grabs.length
+            ? _grabs.reduce((a, b) => (Number(b.amount) > Number(a.amount) ? b : a))
+            : null;
+        const _rows = _grabs.map(g => `<div class="grp-rp-row${g.mine ? ' is-me' : ''}"><span>${_rEsc(g.name)}</span><b>¥${Number(g.amount || 0).toFixed(2)}</b></div>`).join('');
+        let _foot = '';
+        if (_own) {
+            if (_to) {
+                _foot = `<div class="grp-rp-foot">${_done ? (_to + ' 已领取') : ('等 ' + _to + ' 领')}</div>`;
+            } else {
+                _foot = `<div class="grp-rp-foot">${_done ? '已抢完' : ('等他们抢 · 还剩 ' + _left + ' 个')}</div>`;
+            }
+        } else if (!_done && !_mine && _left > 0) {
+            _foot = `<button class="grp-rp-btn" data-grp-grab="${_rEsc(String(msg.id))}">抢红包</button>`;
+        } else if (_mine) {
+            _foot = `<div class="grp-rp-foot">你抢到 ¥${Number(_mine.amount || 0).toFixed(2)}${_done ? ' · 已抢完' : ''}</div>`;
+        } else if (_done) {
+            _foot = `<div class="grp-rp-foot">手慢了，已经抢完</div>`;
+        } else {
+            _foot = `<div class="grp-rp-foot">还剩 ${_left} 个</div>`;
+        }
+        messageHTML = `<div class="grp-rp${_done ? ' is-done' : ''}">
+            <div class="grp-rp-head">
+                <span class="grp-rp-ic"><i class="fas fa-gift"></i></span>
+                <span class="grp-rp-txt"><b>${_rEsc(_rp.from || '他')} ${_to ? ('给 ' + _rEsc(_to) + ' 的红包') : '发的红包'}</b><em>${_rEsc(_rp.memo || '恭喜发财，大吉大利')}</em></span>
+            </div>
+            <div class="grp-rp-amt">¥${Number(_rp.total || 0).toFixed(2)}<i>${_grabs.length}/${_cnt} 已抢</i></div>
+            ${_rows ? `<div class="grp-rp-list">${_rows}</div>` : ''}
+            ${_foot}
+            ${(_done && _best && _grabs.length > 1) ? `<div class="grp-rp-best">手气最佳：${_rEsc(_best.name)} ¥${Number(_best.amount || 0).toFixed(2)}</div>` : ''}
+        </div>`;
     } else if (_gift) {
         const _gEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
         messageHTML = `<div class="gift-card">
@@ -1510,8 +1552,15 @@ const addMessage = (message) => {
         && message.text && !message.hint
         && typeof window.prob === 'function') {
         if (Math.random() < window.prob('chatNoSend', 0.08)) {
+            /* 这条是谁没发出去的：群聊里按发言人记，别记成群里另一个人 */
+            const _failName = String(message.groupName || (message.sender && message.sender !== 'user' ? message.sender : '') || '');
+            const _failSid = String(message.groupSid || '');
             let failId = '';
-            try { if (window.HisPhone && window.HisPhone.pushFailed) failId = String(window.HisPhone.pushFailed(message.text) || ''); } catch (e) { }
+            try {
+                if (window.HisPhone && window.HisPhone.pushFailed) {
+                    failId = String(window.HisPhone.pushFailed(message.text, { name: _failName, sid: _failSid }) || '');
+                }
+            } catch (e) { }
             addMessage({
                 id: 'g' + Date.now() + Math.random(),
                 sender: 'system',
@@ -1522,6 +1571,8 @@ const addMessage = (message) => {
                 type: 'ghost',
                 failId: failId,
                 failText: String(message.text || '').slice(0, 300),
+                failName: _failName,
+                failSid: _failSid,
                 favorited: false,
                 note: null
             });
