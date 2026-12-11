@@ -17,16 +17,8 @@
     let view = 'shelf';
     let saveTick = null;
 
-    const FALLBACK_LINES = [
-        '这段写得真好。',
-        '这里我要停一下。',
-        '你看到哪了？',
-        '别翻那么快。',
-        '我有点想哭。',
-        '等一下，我再读一遍。',
-        '这个人有点讨厌。',
-        '后面会更好看的。'
-    ];
+    /* 他只用自己的字卡说话：库里没有就安静看书，不用系统句子凑 */
+    const FALLBACK_LINES = [];
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
@@ -183,7 +175,7 @@
             const t = window.pickCardLine(42, FALLBACK_LINES);
             if (t) return t;
         }
-        return FALLBACK_LINES[Math.floor(Math.random() * FALLBACK_LINES.length)];
+        return '';
     }
 
     function spawn(text, who) {

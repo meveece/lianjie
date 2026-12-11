@@ -84,6 +84,14 @@
 
     function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
+    /* 说话只用自己的字卡：库里没有就返回空，调用处就不出声 */
+    function cardSay(maxLen) {
+        try {
+            if (typeof window.pickCardLine === 'function') return window.pickCardLine(maxLen || 40, null) || '';
+        } catch (e) { }
+        return '';
+    }
+
     function setPartnerStatus(text, away) {
         const box = document.getElementById('partner-status');
         if (!box) return;
@@ -137,11 +145,9 @@
         sysText('你告诉「' + whoName() + '」，你退出了聊天');
 
         setTimeout(() => {
-            if (Math.random() < CFG.myStayChance) {
-                taSay(pick(['别走啊。', '等一下，我还没说完。', '在吗？', '……你真走了。']));
-            } else {
-                taSay(pick(['那你去忙吧。', '哦。', '嗯，拜拜。']));
-            }
+            /* 只用自己的字卡，库里没有就不出声 */
+            const l = cardSay(40);
+            if (l) taSay(l);
         }, 700 + Math.random() * 700);
 
         setTimeout(() => {
@@ -189,11 +195,9 @@
         goOnline(true);
 
         setTimeout(() => {
-            let line = '';
-            try {
-                if (typeof window.pickCardLine === 'function') line = window.pickCardLine(40, null) || '';
-            } catch (e) { }
-            taSay(line || pick(['刚才说到哪了。', '我回来了。', '算了，还在。']));
+            /* 只用自己的字卡，库里没有就不出声 */
+            const line = cardSay(40);
+            if (line) taSay(line);
         }, 900);
     }
 

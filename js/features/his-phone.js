@@ -721,8 +721,9 @@
         if (!body) return;
         const all = (window.ExtraLib && window.ExtraLib.PROBS) || [];
         if (!all.length) { body.innerHTML = '<div class="hp-empty">概率表还没加载好。</div>'; return; }
-        /* 面板只摊开对外公开的那几项，其它都走默认值 */
-        const list = all.filter(p => p.p && !p.hide);
+        /* 面板摊开全部概率：以前只放出一部分，拍一拍、追加回复这些能调但看不见，
+           现在除了被合并掉的细项（hide）以外，一律列出来自己调 */
+        const list = all.filter(p => !p.hide);
         const bar = screen.querySelector('#hp-prob-bar');
         const ttl = screen.querySelector('#hp-prob .hp-chat-title span');
         if (ttl) ttl.textContent = '共 ' + list.length + ' 项';
@@ -742,9 +743,10 @@
             const custom = (() => {
                 try { return !!(settings.prob && settings.prob[p.k] != null); } catch (e) { return false; }
             })();
-            html += `<div class="hp-prob-row"${p.t ? ` title="${esc(p.t)}"` : ''}>
+            html += `<div class="hp-prob-row">
                 <span class="hp-prob-main">
                     <b class="hp-prob-name">${esc(p.n)}</b>
+                    ${p.t ? `<em class="hp-prob-desc">${esc(p.t)}</em>` : ''}
                 </span>
                 <span class="hp-prob-ctl">
                     <button data-prob="${esc(p.k)}" data-step="-1" title="${p.p === 2 ? '少一秒' : '少一点'}">−</button>

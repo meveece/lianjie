@@ -770,7 +770,16 @@ window.cxHomeOwnerRaw = function () {
         const raw = localStorage.getItem('cxHomeOwner');
         if (!raw) return null;
         const o = JSON.parse(raw);
-        return (o && (o.name || o.sid)) ? o : null;
+        if (!o || !(o.name || o.sid)) return null;
+        /* 群是场合、不是人：历史数据里若存过群，一律当作没有，免得群名被当成梦角 */
+        try {
+            const gids = (window.CxShared && typeof window.CxShared.groupIds === 'function') ? window.CxShared.groupIds() : [];
+            if (o.sid && gids.indexOf(o.sid) >= 0) {
+                localStorage.removeItem('cxHomeOwner');
+                return null;
+            }
+        } catch (e) { }
+        return o;
     } catch (e) { return null; }
 };
 window.cxViewSid = function () {

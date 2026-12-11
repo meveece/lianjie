@@ -597,13 +597,9 @@
     }
 
     /* ---------- 梦角自己的动静 ---------- */
-    const TA_POST_FALLBACK = [
-        '今天的光很好。', '刚刚想到你。', '有点累，但还好。', '一个人待了一会儿。',
-        '路过一家店，想起你说过的话。', '夜里好像安静得过分。'
-    ];
-    const TA_REPLY_FALLBACK = [
-        '看见了。', '这张不错。', '嗯，我知道。', '下次叫上我。', '你今天话很多。', '别删，留着。'
-    ];
+    /* 他的朋友圈只用自己的字卡：库里没有就不发，不用系统自带的句子凑 */
+    const TA_POST_FALLBACK = [];
+    const TA_REPLY_FALLBACK = [];
 
     let aiStarted = false;
     let autoPosted = 0;
@@ -611,14 +607,17 @@
     const AI_POST_CD = 25 * 60 * 1000;   // 自动发动态的最小间隔
     const AI_POST_MAX = 3;               // 一次打开页面最多自动发几条
 
-    function cardLine(maxLen, fallback) {        try {
+    function cardLine(maxLen, fallback) {
+        try {
             /* 朋友圈正文不砍句：字卡多长就发多长 */
             if (typeof window.pickCardLine === 'function') {
                 const t = window.pickCardLine(maxLen == null ? 0 : maxLen, fallback);
                 if (t) return t;
             }
         } catch (e) { }
-        return fallback[Math.floor(Math.random() * fallback.length)];
+        return (Array.isArray(fallback) && fallback.length)
+            ? fallback[Math.floor(Math.random() * fallback.length)]
+            : '';
     }
 
     /* 这位梦角说一句：只抽他自己的字卡库，不用别人的卡 */

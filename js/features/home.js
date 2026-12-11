@@ -53,12 +53,27 @@
     }
 
     /* 主页显示谁：跟聊天对象分开存，切主页不动聊天 */
+    /* 群是场合不是人：群名一律不能当梦角。历史数据里可能存过群名，这里顺手清掉 */
+    function isGroupSid(sid) {
+        if (!sid) return false;
+        try {
+            const gids = (window.CxShared && typeof CxShared.groupIds === 'function') ? CxShared.groupIds() : [];
+            if (gids.indexOf(sid) >= 0) return true;
+        } catch (e) { }
+        return false;
+    }
+
     function readHomeOwner() {
         try {
             const raw = localStorage.getItem('cxHomeOwner');
             if (!raw) return null;
             const o = JSON.parse(raw);
-            return (o && o.name) ? o : null;
+            if (!o || !o.name) return null;
+            if (isGroupSid(o.sid)) {
+                try { localStorage.removeItem('cxHomeOwner'); } catch (e) { }
+                return null;
+            }
+            return o;
         } catch (e) { return null; }
     }
 
@@ -104,20 +119,58 @@
         }).catch(() => { ownerAvatarTrying = ''; });
     }
 
-    function setHomeOwner(o) {
+    function setHomeOwner(o, opt) {
+        const silent = !!(opt && opt.silent);
+        /* 群是场合不是人：绝不把群名放到主页上当梦角 */
+        if (o && isGroupSid(o.sid)) {
+            if (!silent && typeof window.showNotification === 'function') {
+                window.showNotification('群是一个场合，不是梦角。要换成群里的人，请选具体成员。', 'warning', 2600);
+            }
+            return;
+        }
         try {
             if (!o || !o.name) localStorage.removeItem('cxHomeOwner');
             else localStorage.setItem('cxHomeOwner', JSON.stringify({ sid: o.sid || '', name: o.name, avatar: o.avatar || '' }));
         } catch (e) { }
         if (o && o.name && !o.avatar && o.sid) healOwnerAvatar();
-        /* 主页上所有跟人有关的东西一起换：名字、照片、工作、档案、手机、宝贝、摸鱼、时差、天气 */
+        /* 换人了，天数得重新按这个人取一遍：先重画（头像名字立刻换），再补上他的起始日 */
         try { renderHero(); } catch (e) { }
+        loadDate().then(() => { try { renderHero(); } catch (e) { } }).catch(() => { });
+        /* 主页上所有跟人有关的东西一起换：名字、照片、工作、档案、手机、宝贝、摸鱼、时差、天气 */
         try { renderGrid(); } catch (e) { }
         try { if (typeof refreshWidgets === 'function') refreshWidgets(); } catch (e) { }
         try { if (document.getElementById('cxw-card')) renderWeather(); } catch (e) { }
-        if (typeof window.showNotification === 'function') {
+        if (!silent && typeof window.showNotification === 'function') {
             window.showNotification(o && o.name ? `主页已换成「${o.name}」` : '主页已复位', 'success', 1800);
         }
+    }
+
+    /* 换聊天对象（会话真的换了）时，主页跟着换成这个人：
+       这样切到 B 就不会还挂着 A 的名字和 A 的天数。
+       只有在本会话里用右上角三条杠主动选过的人，才不会被覆盖；
+       一旦换了会话，这个「手动」标记就作废，按新会话的人来。 */
+    const OWNER_MANUAL_FLAG = 'cxHomeOwnerManual';
+
+    function setOwnerManual() {
+        try { localStorage.setItem(OWNER_MANUAL_FLAG, '1'); } catch (e) { }
+    }
+
+    function clearOwnerManual() {
+        try { localStorage.removeItem(OWNER_MANUAL_FLAG); } catch (e) { }
+    }
+
+    function syncOwnerToSession() {
+        try {
+            const cur = (typeof SESSION_ID !== 'undefined' && SESSION_ID) ? SESSION_ID : '';
+            if (!cur) return;
+            if (localStorage.getItem(OWNER_MANUAL_FLAG)) return;
+            if (window.cxIsGroup && window.cxIsGroup()) return;
+            const o = readHomeOwner();
+            if (o && o.sid === cur) return;
+            const nm = (typeof settings !== 'undefined' && settings.partnerName) || '';
+            if (!nm) return;
+            setHomeOwner({ sid: cur, name: nm, avatar: (settings && settings.partnerAvatar) || '' }, { silent: true });
+        } catch (e) { }
     }
 
     /* 第一次进来：把当前这个人固定成主页的人，之后聊天怎么切主页都不动 */
@@ -143,32 +196,34 @@
         let list = [];
         try { list = (await localforage.getItem(PFX + 'sessionList')) || []; } catch (e) { list = []; }
         const members = (window.cxGroupMembers && window.cxGroupMembers()) || [];
-        const owner = readHomeOwner();
-        const ownerSid = owner ? owner.sid : '';
+        const ownerNow = readHomeOwner();
+        const curOwnerSid = ownerNow ? ownerNow.sid : '';
         const memberSids = members.map(m => m.sid);
 
         const rows = [];
 
         for (const m of members) {
             const av = (m.avatar || '') || await partnerAvatarOf(m.sid);
-            rows.push('<button data-own="1" data-sid="' + esc(m.sid) + '" data-name="' + esc(m.name) + '" data-avatar="' + esc(av) + '" class="hs-sw-row' + (m.sid === ownerSid ? ' is-on' : '') + '">'
+            rows.push('<button data-own="1" data-sid="' + esc(m.sid) + '" data-name="' + esc(m.name) + '" data-avatar="' + esc(av) + '" class="hs-sw-row' + (m.sid === curOwnerSid ? ' is-on' : '') + '">'
                 + (av ? '<img class="hs-sw-av" src="' + esc(av) + '" alt="">' : '<span class="hs-sw-ph"><i class="fas fa-user"></i></span>')
                 + '<b>' + esc(m.name) + '</b>'
-                + (m.sid === ownerSid ? '<i class="fas fa-check hs-sw-ok"></i>' : '')
+                + (m.sid === curOwnerSid ? '<i class="fas fa-check hs-sw-ok"></i>' : '')
                 + '</button>');
         }
 
         for (const s of list) {
             if (!s || !s.id) continue;
+            /* 群是场合不是人：群会话不进这个列表，群名绝不出现在主页上当梦角 */
+            if (s.type === 'group') continue;
             if (memberSids.indexOf(s.id) >= 0) continue;
             let st = null;
             try { st = await localforage.getItem(PFX + s.id + '_chatSettings'); } catch (e) { st = null; }
             const nm = (st && st.partnerName) || s.name || '未命名';
-            const av = (s.type === 'group') ? '' : await partnerAvatarOf(s.id);
-            rows.push('<button data-own="1" data-sid="' + esc(s.id) + '" data-name="' + esc(nm) + '" data-avatar="' + esc(av) + '" class="hs-sw-row' + (s.id === ownerSid ? ' is-on' : '') + '">'
-                + (av ? '<img class="hs-sw-av" src="' + esc(av) + '" alt="">' : '<span class="hs-sw-ph"><i class="fas ' + (s.type === 'group' ? 'fa-users' : 'fa-user') + '"></i></span>')
+            const av = await partnerAvatarOf(s.id);
+            rows.push('<button data-own="1" data-sid="' + esc(s.id) + '" data-name="' + esc(nm) + '" data-avatar="' + esc(av) + '" class="hs-sw-row' + (s.id === curOwnerSid ? ' is-on' : '') + '">'
+                + (av ? '<img class="hs-sw-av" src="' + esc(av) + '" alt="">' : '<span class="hs-sw-ph"><i class="fas fa-user"></i></span>')
                 + '<b>' + esc(nm) + '</b>'
-                + (s.id === ownerSid ? '<i class="fas fa-check hs-sw-ok"></i>' : '')
+                + (s.id === curOwnerSid ? '<i class="fas fa-check hs-sw-ok"></i>' : '')
                 + '</button>');
         }
 
@@ -187,8 +242,8 @@
         ov.querySelector('#hs-sw-cancel').onclick = close;
         Array.prototype.forEach.call(ov.querySelectorAll('[data-own]'), function (b) {
             b.onclick = function () {
-                if (b.dataset.own === 'cur') setHomeOwner(null);
-                else setHomeOwner({ sid: b.dataset.sid || '', name: b.dataset.name || '', avatar: b.dataset.avatar || '' });
+                if (b.dataset.own === 'cur') { clearOwnerManual(); setHomeOwner(null); }
+                else { setOwnerManual(); setHomeOwner({ sid: b.dataset.sid || '', name: b.dataset.name || '', avatar: b.dataset.avatar || '' }); }
                 close();
             };
         });
@@ -235,11 +290,42 @@
 
     /* 起始日属于「这一对」：每人各存各的，换梦角天数才会跟着变。
        这里不能用 core 里那个 getStorageKey——它在闭包里，外面的文件拿不到，
-       以前一取就报错退回到「全站同一个键」，所以换人永远不变。 */
-    function storageKey() {
+       以前一取就报错退回到「全站同一个键」，所以换人永远不变。
+       也不能用 SESSION_ID：主页显示谁跟聊天对象是分开的，换主页人时 SESSION_ID 不动，
+       所以天数一直卡在同一个数上。这里一律按「主页上这个人」来存。 */
+    function ownerSid() {
+        try {
+            const o = readHomeOwner();
+            if (o && o.sid) return o.sid;
+        } catch (e) { }
+        return (typeof SESSION_ID !== 'undefined' && SESSION_ID) ? SESSION_ID : 'noSid';
+    }
+
+    function storageKey(sidIn) {
         const pfx = window.APP_PREFIX || 'CHAT_APP_V3_';
-        const sid = (typeof SESSION_ID !== 'undefined' && SESSION_ID) ? SESSION_ID : 'noSid';
+        const sid = sidIn || ownerSid();
         return pfx + sid + '_home_togetherDate';
+    }
+
+    function sidHash(s) {
+        let h = 0;
+        s = String(s || '');
+        for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+        return h;
+    }
+
+    /* 同一天建的一批角色，起始日会撞在一起、天数一模一样。
+       给每个人一个固定的偏移（按 sid 算，永远不变），天数就各是各的。 */
+    function sidShiftDays(sid) {
+        return sidHash(sid) % 31;
+    }
+
+    function shiftDay(iso, days) {
+        if (!iso || !days) return iso;
+        const d = new Date(iso + 'T00:00:00');
+        if (isNaN(d.getTime())) return iso;
+        d.setDate(d.getDate() - days);
+        return isoDay(d.getTime());
     }
 
     function isoDay(ts) {
@@ -249,18 +335,22 @@
     }
 
     /* 这个会话是哪天建的：没设过起始日的人，就用建会话那天当第一天 */
-    async function sessionStartDay() {
+    async function sessionStartDay(sidIn) {
+        const sid = sidIn || ownerSid();
         try {
             const list = (await localforage.getItem((window.APP_PREFIX || 'CHAT_APP_V3_') + 'sessionList')) || [];
-            const me = list.find(s => s && s.id === SESSION_ID);
+            const me = list.find(s => s && s.id === sid);
             if (me && me.createdAt) return isoDay(me.createdAt);
         } catch (e) { }
         return '';
     }
 
     async function loadDate() {
+        const sid = ownerSid();
+        /* 换人时先清掉上一个人的日期，免得他没设过日期却顶着别人的天数 */
+        togetherDate = '';
         try {
-            const v = await localforage.getItem(storageKey());
+            const v = await localforage.getItem(storageKey(sid));
             if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) { togetherDate = v; return; }
         } catch (e) {
             console.warn('[home] 读取起始日失败', e);
@@ -279,16 +369,17 @@
                 localStorage.setItem(flag, '1');
                 if (typeof legacy === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(legacy)) {
                     togetherDate = legacy;
-                    try { await localforage.setItem(storageKey(), legacy); } catch (e) { }
+                    try { await localforage.setItem(storageKey(sid), legacy); } catch (e) { }
                     return;
                 }
             }
         } catch (e) { }
         try {
-            const d = await sessionStartDay();
+            const d = await sessionStartDay(sid);
             if (d) {
-                togetherDate = d;
-                try { await localforage.setItem(storageKey(), d); } catch (e) { }
+                /* 每人一个固定错开，避免同天建的一批角色天数全都一样 */
+                togetherDate = shiftDay(d, sidShiftDays(sid));
+                try { await localforage.setItem(storageKey(sid), togetherDate); } catch (e) { }
             }
         } catch (e) { }
     }
@@ -617,6 +708,58 @@
         const el = document.getElementById(id);
         const img = el && el.querySelector('img');
         return img ? img.src : '';
+    }
+
+    /* 「我」的头像是我这个人的，不该跟着主页换梦角一起换：
+       共享层存一份（SHARED_myAvatar），换谁都在；没有就回落到当前会话那张 */
+    function myAvatarKey() { return (window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_myAvatar'; }
+
+    function myAvatarGlobal() {
+        try {
+            const v = localStorage.getItem(myAvatarKey());
+            if (v) return v;
+        } catch (e) { }
+        try {
+            const s = (typeof settings !== 'undefined' && settings && settings.myAvatar) || '';
+            if (s) {
+                try { localStorage.setItem(myAvatarKey(), s); } catch (e) { }
+                return s;
+            }
+        } catch (e) { }
+        return '';
+    }
+
+    let myAvatarTryAt = 0;
+    let myAvatarBusy = false;
+    /* 共享库里也没有：去各会话的 <前缀><sid>_myAvatar 里找一张最完整的，补上再重画 */
+    async function healMyAvatar() {
+        if (myAvatarGlobal()) return;
+        if (myAvatarBusy || Date.now() - myAvatarTryAt < 10000) return;
+        myAvatarBusy = true;
+        myAvatarTryAt = Date.now();
+        const PFX = window.APP_PREFIX || 'CHAT_APP_V3_';
+        try {
+            /* 老版本把头像存在各会话的 <前缀><sid>_myAvatar 里：先让共享层搬一张到 SHARED_myAvatar */
+            try { if (window.CxShared && CxShared.adopt) CxShared.adopt('myAvatar'); } catch (e) { }
+            let v = '';
+            try { v = localStorage.getItem(myAvatarKey()) || ''; } catch (e) { v = ''; }
+            try { if (!v) v = (await localforage.getItem(PFX + ownerSid() + '_myAvatar')) || ''; } catch (e) { }
+            if (!v) {
+                const list = (await localforage.getItem(PFX + 'sessionList')) || [];
+                let bestLen = -1;
+                for (const s of list) {
+                    if (!s || !s.id) continue;
+                    let a = '';
+                    try { a = (await localforage.getItem(PFX + s.id + '_myAvatar')) || ''; } catch (e) { a = ''; }
+                    if (a && a.length > bestLen) { v = a; bestLen = a.length; }
+                }
+            }
+            if (v) {
+                try { localStorage.setItem(myAvatarKey(), v); } catch (e) { }
+                try { renderHero(); } catch (e) { }
+            }
+        } catch (e) { }
+        myAvatarBusy = false;
     }
 
     function clickLegacyAvatar(id) {
@@ -1322,7 +1465,7 @@
     }
 
     function renderHero() {
-        const meAvatar = domAvatar('my-avatar') || settings.myAvatar || '';
+        const meAvatar = myAvatarGlobal() || domAvatar('my-avatar') || (settings && settings.myAvatar) || '';
         const owner = readHomeOwner();
         const focusMem = (window.cxFocusMember && window.cxFocusMember()) || null;
         /* 主页换成了谁，头像就跟着谁；那个人没有头像就留空位，绝不借用别人的脸 */
@@ -1337,7 +1480,6 @@
         const nameTa = document.getElementById('hs-name-ta');
         if (nameMe) nameMe.textContent = settings.myName || '我';
         if (nameTa) nameTa.textContent = owner ? owner.name : (focusMem ? focusMem.name : (settings.partnerName || '梦角'));
-
         const num = document.getElementById('hs-days-num');
         if (num) num.textContent = daysTogether();
 
@@ -1352,6 +1494,7 @@
 
         /* 换过人但头像还没落到手：补一次，补到就会自己重画 */
         healOwnerAvatar();
+        healMyAvatar();
     }
 
     function tickClock() {
@@ -1436,7 +1579,7 @@
         dateModal.innerHTML = `
             <div class="hs-modal-card">
                 <div class="hs-modal-title">在一起的第一天</div>
-                <div class="hs-modal-desc">选一个开始的日子，主页会替你们数着。</div>
+                <div class="hs-modal-desc" id="hs-date-desc">选一个开始的日子，主页会替你们数着。</div>
                 <input type="date" class="hs-date-input" id="hs-date-input">
                 <div class="hs-modal-actions">
                     <button class="hs-btn" id="hs-date-cancel">取消</button>
@@ -1467,6 +1610,10 @@
         buildDateModal();
         const input = document.getElementById('hs-date-input');
         if (input) input.value = togetherDate || todayStr();
+        /* 写清楚这是谁的天数：每个人各存各的，改这个人不会动别人 */
+        const who = (readHomeOwner() || {}).name || (settings && settings.partnerName) || '梦角';
+        const desc = document.getElementById('hs-date-desc');
+        if (desc) desc.textContent = `这是「${who}」的天数，只有他自己会用；换成别人各自记各自的。`;
         dateModal.classList.remove('hs-hidden');
     }
 
@@ -1900,7 +2047,6 @@
     }
 
     async function initHomeScreen() {
-        await loadDate();
         loadIcons();
         loadBg();
         loadHeroBg();
@@ -1908,6 +2054,9 @@
         applyBg();
         applyHeroBg();
         ensureHomeOwner();
+        /* 换过聊天对象就先跟过去，再按这个人取天数，别拿上一个人的 */
+        syncOwnerToSession();
+        await loadDate();
         renderHero();
         setPage(1);
         watchAvatars();
@@ -1929,6 +2078,8 @@
         /* 切聊天对象不再动主页：主页是谁只由右上角三条杠决定 */
         refreshSession: async () => {
             ensureHomeOwner();
+            syncOwnerToSession();
+            await loadDate();
             renderHero();
         },
         bindHeaderButton: ensureHeaderButton

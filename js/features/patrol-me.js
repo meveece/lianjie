@@ -92,6 +92,13 @@
         return '';
     }
 
+    /* 说话只用自己的字卡：库里没有就不出声，绝不用系统自带的句子顶上 */
+    function sayIfCard(delay) {
+        const l = cardLine();
+        if (!l) return;
+        setTimeout(() => taSay(l), delay || 500);
+    }
+
     function refresh() {
         try { if (typeof renderMessages === 'function') renderMessages(true); } catch (e) { }
         try { if (typeof saveData === 'function') saveData(); } catch (e) { }
@@ -157,7 +164,7 @@
                     saveState(st);
                     unlock();
                     sysText('你说在忙，他把锁打开了');
-                    setTimeout(() => taSay(cardLine() || pick(['那你先忙，忙完回我一句。', '忙就先忙，我不催。', '行，等你忙完。'])), 500);
+                    sayIfCard(500);
                     refresh();
                 } else {
                     busyBtn.textContent = '他不信，还得等';
@@ -176,7 +183,7 @@
                 if (Math.random() < CFG.pleaChance) {
                     unlock();
                     sysText('你跟他求了饶，锁开了');
-                    setTimeout(() => taSay(cardLine() || pick(['行吧，这次算了。', '下次记得回我。', '开了。'])), 500);
+                    sayIfCard(500);
                 } else {
                     pleaBtn.textContent = '他不为所动';
                     pleaBtn.classList.add('is-off');
@@ -191,7 +198,7 @@
             if (left <= 0) {
                 unlock();
                 sysText('锁屏解开了');
-                setTimeout(() => taSay(cardLine() || pick(['下不为例。', '记住这次。', '解开了。'])), 600);
+                sayIfCard(600);
                 refresh();
             }
         }, 200);
@@ -208,7 +215,7 @@
     /* ---------- 生气 → 可能锁屏 ---------- */
     function getAngry(reason) {
         if (Math.random() > CFG.lockChance) {
-            setTimeout(() => taSay(cardLine() || pick(['算了，不问了。', '不说就不说。', '行吧。'])), 900);
+            sayIfCard(900);
             refresh();
             return;
         }
@@ -255,7 +262,7 @@
             : `「${partnerName()}」没消气`;
         refresh();
         if (pass) {
-            setTimeout(() => taSay(cardLine() || pick(['行吧，这次算了。', '知道就好。', '过来。'])), 800);
+            sayIfCard(800);
             refresh();
         } else {
             getAngry('plea');
@@ -274,11 +281,11 @@
             const st = state();
             st.lastAt = Date.now() + CFG.busyExtra;
             saveState(st);
-            setTimeout(() => taSay(cardLine() || pick(['那你先忙，忙完回我一句。', '忙你的，我不催。', '好，等你忙完。'])), 800);
+            sayIfCard(800);
             refresh();
         } else {
             /* 半信半疑，但不会生气、不锁屏 */
-            setTimeout(() => taSay(pick(['忙什么呢，说一句嘛。', '那你忙完记得找我。', '行吧，先信你一次。'])), 900);
+            sayIfCard(900);
             refresh();
         }
     }

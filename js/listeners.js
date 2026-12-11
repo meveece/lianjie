@@ -365,6 +365,10 @@ fileInput.addEventListener('change', function(e) {
                                 if (isPartner) settings.partnerAvatar = currentAvatarData;
                                 else settings.myAvatar = currentAvatarData;
                             } catch (e) { }
+                            /* 「我」的头像全站只有一张，跟着人切会掉，所以另存一份共享的 */
+                            try {
+                                if (!isPartner) localStorage.setItem((window.APP_PREFIX || 'CHAT_APP_V3_') + 'SHARED_myAvatar', currentAvatarData);
+                            } catch (e) { }
                             throttledSaveData();
                             showNotification('头像已更新', 'success');
                             hideModal(modal.modal);

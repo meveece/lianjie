@@ -305,6 +305,8 @@
             } catch (e) { }
 
             SESSION_ID = id;
+            /* 换了人：主页那点「手动选过谁」的记忆作废，主页和天数都跟着新会话走 */
+            try { localStorage.removeItem('cxHomeOwnerManual'); } catch (e) { }
             window.__sessionLock = true;
             try { history.replaceState(null, '', '#' + id); } catch (e) { window.location.hash = id; }
             try { await localforage.setItem(PFX() + 'lastSessionId', id); } catch (e) { }

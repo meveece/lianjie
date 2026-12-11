@@ -790,12 +790,9 @@
         const first = S.cart[0];
         sysMsg(`「${partnerName()}」翻了翻你的购物车，看到「${first.name}」`);
         setTimeout(() => {
-            taSays(cardLine(50) || pick([
-                '购物车里那件，想要？',
-                '你挑的我都看见了。',
-                '还放着不买，等我？',
-                '车里那件，我记下了。'
-            ]));
+            /* 只用自己的字卡，库里没有就不出声 */
+            const l = cardLine(50);
+            if (l) taSays(l);
         }, 900 + Math.random() * 1200);
         toast('他看了你的购物车');
 

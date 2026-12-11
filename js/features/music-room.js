@@ -15,16 +15,8 @@
     let suppressClick = false;
     let data = { current: null, history: [] };
 
-    const FALLBACK_LINES = [
-        '这首我也喜欢。',
-        '副歌这里最好听。',
-        '音量再大一点。',
-        '想起一些事。',
-        '和你一起听，好像更好了。',
-        '单曲循环可以吗？',
-        '这段旋律像你。',
-        '别切歌，让我听完。'
-    ];
+    /* 他只用自己的字卡说话：库里没有就安静听歌，不用系统句子凑 */
+    const FALLBACK_LINES = [];
 
     function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
@@ -203,12 +195,12 @@
 
     /* ---------- 弹幕 ---------- */
     function pickPartnerLine() {
-        // 优先从当前梦角自己的字卡库里抽（主字卡 + 分组），库空才用兜底句子
+        // 只用当前梦角自己的字卡库；库空就不发弹幕，不用系统句子凑
         if (typeof window.pickCardLine === 'function') {
             const t = window.pickCardLine(42, FALLBACK_LINES);
             if (t) return t;
         }
-        return FALLBACK_LINES[Math.floor(Math.random() * FALLBACK_LINES.length)];
+        return '';
     }
 
     function spawn(text, who) {

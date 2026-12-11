@@ -1973,12 +1973,8 @@
     }
 
     function taChatReply() {
-        // 一起画画要求台词只能来自字卡库；其它玩法库里空着就随口应一句
-        const cardOnly = strictCardLine(44);
-        const line = cardOnly || (view === 'draw' ? null : one([
-            '嗯，我在。', '你说。', '先下完这局再说。', '我听见了。', '别急，慢慢来。',
-            '看着呢。', '这话等会儿再说。', '你倒是专心一点。'
-        ]));
+        // 他说话只用自己的字卡库，库里没有就不出声（不再用系统自带的应声）
+        const line = strictCardLine(44);
         if (!line) return;
         const who = (view === 'fly' && fcPlayers.length > 2)
             ? fcPlayers[1 + Math.floor(Math.random() * (fcPlayers.length - 1))]
@@ -2022,7 +2018,7 @@
             try {
                 if (!sheet || sheet.classList.contains('rs-hidden')) return;
                 if (!TALKS_OF[view]) return;
-                if (Math.random() > 0.26) return;
+                if (Math.random() > (typeof window.prob === 'function' ? window.prob('gameTaCard', 0.26) : 0.26)) return;
                 const line = strictCardLine(44);
                 if (!line) return;
                 const who = (view === 'fly' && fcPlayers.length > 2)

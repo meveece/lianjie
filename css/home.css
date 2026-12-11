@@ -9544,7 +9544,16 @@ html[data-theme="dark"] .input-field #voice-btn { color: #6f6f73; }
 }
 .hp-prob-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .hp-prob-name { font-size: 12px; font-weight: 600; color: #4b4237; }
-.hp-prob-desc { font-size: 9.5px; line-height: 1.45; color: #a8998a; }
+.hp-prob-desc {
+    font-size: 9.5px;
+    line-height: 1.45;
+    color: #a8998a;
+    font-style: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
 .hp-prob-ctl { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
 .hp-prob-ctl button {
     width: 24px;
